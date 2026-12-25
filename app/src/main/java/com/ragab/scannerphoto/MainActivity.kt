@@ -1,6 +1,7 @@
 package com.ragab.scannerphoto
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,14 +12,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.ragab.scannerphoto.data.ScanStore
 import com.ragab.scannerphoto.ui.AppTheme
+import com.ragab.scannerphoto.ui.PageEdit
+import com.ragab.scannerphoto.ui.PageEditor
 import com.ragab.scannerphoto.ui.ScanOutcome
 import com.ragab.scannerphoto.ui.ScannerApp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -28,6 +35,8 @@ class MainActivity : ComponentActivity() {
     private var scanning by mutableStateOf(false)
     private var errorText by mutableStateOf<String?>(null)
     private var askForBack by mutableStateOf(false)
+    private var reviewPages by mutableStateOf<List<PageEdit>?>(null)
+    private var reviewBusy by mutableStateOf(false)
 
     private var mode = Mode.DOCUMENT
     private var cardFrontUri: Uri? = null
@@ -100,17 +109,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.GetMultipleContents()
     ) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
-        val file = tempFile("gallery")
-        if (!CardPdf.build(this, uris, file)) {
-            errorText = "مقدرناش نجهّز الصور في ملف. جرّب تاني."
-            return@registerForActivityResult
-        }
-        outcome = ScanOutcome(
-            file = file,
-            pageCount = uris.size,
-            isCard = false,
-            pages = uris
-        )
+        val picked = uris.map { PageEdit(it) }
+        val current = reviewPages
+        // Picking more photos while reviewing adds pages instead of starting over.
+        reviewPages = (current ?: emptyList()) + picked
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,6 +131,12 @@ class MainActivity : ComponentActivity() {
                     onStartScan = { startScan(Mode.DOCUMENT) },
                     onStartCard = { startScan(Mode.CARD_FRONT) },
                     onImportGallery = { galleryLauncher.launch("image/*") },
+                    reviewPages = reviewPages,
+                    reviewBusy = reviewBusy,
+                    onReviewChange = { reviewPages = it },
+                    onReviewCancel = { reviewPages = null },
+                    onReviewAddMore = { galleryLauncher.launch("image/*") },
+                    onReviewDone = { finishReview(reviewPages ?: emptyList()) },
                     onBackYes = {
                         askForBack = false
                         startScan(Mode.CARD_BACK)
@@ -143,6 +151,52 @@ class MainActivity : ComponentActivity() {
                     onOutcomeHandled = { outcome = null }
                 )
             }
+        }
+    }
+
+    /** Imported pages go through the same finish line as a scan: one PDF, plus a JPEG per page. */
+    private fun finishReview(pages: List<PageEdit>) {
+        if (pages.isEmpty()) {
+            reviewPages = null
+            return
+        }
+        if (reviewBusy) return
+        reviewBusy = true
+        lifecycleScope.launch {
+            val built = withContext(Dispatchers.IO) { renderPages(pages) }
+            reviewBusy = false
+            if (built == null) {
+                errorText = "مقدرناش نجهّز الصور في ملف. جرّب تاني."
+                return@launch
+            }
+            reviewPages = null
+            outcome = ScanOutcome(
+                file = built.first,
+                pageCount = pages.size,
+                isCard = false,
+                pages = built.second
+            )
+        }
+    }
+
+    private fun renderPages(pages: List<PageEdit>): Pair<File, List<Uri>>? {
+        val bitmaps = ArrayList<Bitmap>()
+        try {
+            val uris = ArrayList<Uri>()
+            pages.forEachIndexed { index, page ->
+                val bitmap = PageEditor.render(this, page) ?: return null
+                bitmaps.add(bitmap)
+                val jpeg = File(cacheDir, "page-${System.currentTimeMillis()}-$index.jpg")
+                if (!PageEditor.saveJpeg(bitmap, jpeg)) return null
+                uris.add(Uri.fromFile(jpeg))
+            }
+            val pdf = tempFile("import")
+            if (!PageEditor.buildPdf(bitmaps, pdf)) return null
+            return pdf to uris
+        } catch (t: Throwable) {
+            return null
+        } finally {
+            bitmaps.forEach { it.recycle() }
         }
     }
 
@@ -200,7 +254,9 @@ class MainActivity : ComponentActivity() {
     private fun cleanTemp() {
         try {
             cacheDir.listFiles()?.forEach { f ->
-                if (f.isFile && f.name.endsWith(".pdf") && f.name.contains("-")) f.delete()
+                if (!f.isFile) return@forEach
+                if (f.name.endsWith(".pdf") && f.name.contains("-")) f.delete()
+                if (f.name.startsWith("page-") && f.name.endsWith(".jpg")) f.delete()
             }
         } catch (t: Throwable) {
             // ignore

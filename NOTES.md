@@ -60,3 +60,24 @@ card-front, card-back-question (1), pdf-share, empty-state). Sent for approval, 
   Manifest: android:icon/@mipmap/ic_launcher, roundIcon/@mipmap/ic_launcher_round. Old drawable/ic_launcher.xml deleted.
 - Deliverable icon PNGs: /downloads/icon-square-1024.png, icon-square-512.png, icon-adaptive-foreground.png,
   icon-adaptive-background.png, alternate red-bracket version icon-alternate-red-brackets-512.png.
+- Build of the artwork+icon source: run 51850244227 (build #7), completed successfully, 2m10s.
+  Release tag build-7 asset app-debug.apk -> re-signed locally to /downloads/ScanPhoto-1.0.7.apk
+  (versionCode 7, versionName 1.0.7, cert SHA-256 f6aa33875f674a7b0d640b69a8a1b708941f82e349c1b90cf8f575b74741862e).
+- Home screen mockup with the new artwork: /workspace/mockups/home3.py -> /downloads/scanner-home-artwork.png.
+- Known leftovers in the repo (not in the tarball): res/drawable/ic_launcher.xml (the old teal vector) is still
+  on GitHub because bootstrap only unpacks on top; the manifest no longer references it. Delete it by hand if tidy.
+
+## 2026-12-25 23:45 — gallery import gets a real review step (Ali's report)
+Ali: picking a photo from the gallery jumped straight to «المستند جاهز» and made the PDF; he wants to see
+the photo, adjust the crop, choose the filter, then export.
+- `ui/PageEditor.kt` (new): PageEdit (uri, rotation quarters, PageFilter ORIGINAL/GRAY/SCAN, crop quad
+  normalised TL/TR/BR/BL) + load/rotate/warp/filter/saveJpeg/buildPdf. warp() is a Heckbert homography from
+  the unit square to the dragged quad, bilinear sampled, capped at 2200px.
+- `ui/ReviewScreen.kt` (new): preview of the page, four draggable corner handles over it, filter chips
+  (ماسح / رمادي / أصلي), rotate, إعادة ضبط, page strip with add-more and delete, «التالي».
+- MainActivity: GetMultipleContents now fills `reviewPages` instead of building the PDF; picking again while
+  reviewing appends pages; finishReview renders every page on Dispatchers.IO, writes page-*.jpg + one PDF,
+  then hands the usual ScanOutcome to the existing save/share screen. cleanTemp also drops page-*.jpg.
+- Manifest: configChanges on MainActivity so rotating the phone no longer drops the review/result state.
+- Scan path unchanged: Google's scanner already does crop + filter + preview; both paths end in the same
+  name → save → share pipeline.

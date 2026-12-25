@@ -99,6 +99,12 @@ fun ScannerApp(
     onStartScan: () -> Unit,
     onStartCard: () -> Unit,
     onImportGallery: () -> Unit,
+    reviewPages: List<PageEdit>?,
+    reviewBusy: Boolean,
+    onReviewChange: (List<PageEdit>) -> Unit,
+    onReviewCancel: () -> Unit,
+    onReviewAddMore: () -> Unit,
+    onReviewDone: () -> Unit,
     onBackYes: () -> Unit,
     onBackNo: () -> Unit,
     onErrorShown: () -> Unit,
@@ -197,7 +203,17 @@ fun ScannerApp(
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             val scan = outcome
-            if (scan != null) {                ResultScreen(
+            val review = reviewPages
+            if (review != null && review.isNotEmpty()) {
+                ReviewScreen(
+                    pages = review,
+                    busy = reviewBusy,
+                    onPagesChange = onReviewChange,
+                    onCancel = onReviewCancel,
+                    onAddMore = onReviewAddMore,
+                    onDone = onReviewDone
+                )
+            } else if (scan != null) {                ResultScreen(
                     outcome = scan,
                     onCancel = onOutcomeHandled,
                     onSave = { name, keepCopy, shareAfter ->
