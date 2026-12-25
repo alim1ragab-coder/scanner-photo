@@ -13,7 +13,6 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.MobileAds
-import com.google.android.ump.ConsentForm
 import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
@@ -52,7 +51,7 @@ object Ads {
             activity,
             params,
             {
-                ConsentForm.loadAndShowConsentFormIfRequired(activity) { error ->
+                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { error ->
                     if (error == null && information.canRequestAds()) {
                         MobileAds.initialize(activity) { }
                     }

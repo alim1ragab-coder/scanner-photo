@@ -86,5 +86,8 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.android.gms:play-services-ads:23.6.0")
     implementation("com.google.android.ump:user-messaging-platform:3.2.0")
+    // CameraX's CameraControl.enableTorch returns a ListenableFuture; AdMob pulls in an
+    // empty listenablefuture placeholder, so Guava supplies the real interface.
+    implementation("com.google.guava:guava:32.1.3-android")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
