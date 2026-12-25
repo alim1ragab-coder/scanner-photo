@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -463,9 +466,19 @@ private fun HomeScreen(
 private fun SplashScreen() {
     val entrance = remember { Animatable(0.86f) }
     val fade = remember { Animatable(0f) }
+    val sweep = remember { Animatable(0f) }
+    val nameFade = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         launch { entrance.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing)) }
-        fade.animateTo(1f, tween(durationMillis = 300))
+        launch { fade.animateTo(1f, tween(durationMillis = 300)) }
+        launch {
+            kotlinx.coroutines.delay(320)
+            sweep.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+        }
+        launch {
+            kotlinx.coroutines.delay(400)
+            nameFade.animateTo(1f, tween(durationMillis = 300))
+        }
     }
     Box(
         modifier = Modifier.fillMaxSize().background(Brand),
@@ -474,35 +487,43 @@ private fun SplashScreen() {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(132.dp)
                     .scale(entrance.value)
                     .alpha(fade.value)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color.White),
+                    .clip(RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.app_mark),
+                    painter = painterResource(R.drawable.app_icon),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(84.dp)
+                    modifier = Modifier.size(132.dp)
+                )
+                // light sweep across the lens
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(46.dp)
+                        .offset(x = ((sweep.value * 2f - 1f) * 150f).dp)
+                        .graphicsLayer { rotationZ = 18f }
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0f),
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0f)
+                                )
+                            )
+                        )
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Scan Photo Lite",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                modifier = Modifier.alpha(fade.value)
-            )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
                 "ماسح المستندات",
-                fontSize = 12.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.alpha(fade.value)
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.alpha(nameFade.value)
             )
         }
     }
@@ -518,13 +539,11 @@ private fun HomeHeader(onAbout: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color(0xFFE7DBD5), RoundedCornerShape(14.dp)),
+                    .clip(RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.app_mark),
+                    painter = painterResource(R.drawable.app_icon),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(40.dp)
