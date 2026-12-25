@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +42,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,6 +99,13 @@ fun ReviewScreen(
 
     fun replace(next: PageEdit) {
         onPagesChange(pages.toMutableList().also { it[safeIndex] = next })
+    }
+
+    // Move a page to a new slot; the selected page follows it.
+    fun movePage(from: Int, to: Int) {
+        if (from == to || from !in pages.indices || to !in pages.indices) return
+        onPagesChange(pages.toMutableList().also { it.add(to, it.removeAt(from)) })
+        index = to
     }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -188,7 +200,47 @@ fun ReviewScreen(
             )
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+
+        val livePages by rememberUpdatedState(pages)
+        val slotPx = with(LocalDensity.current) { 62.dp.toPx() }
+        var dragAcc by remember { mutableFloatStateOf(0f) }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "اسحب الصفحة بالضغط المطوّل عشان تغيّر ترتيبها",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                enabled = !busy && safeIndex > 0,
+                onClick = { movePage(safeIndex, safeIndex - 1) },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    Icons.Filled.KeyboardArrowLeft,
+                    contentDescription = "قدّم الصفحة",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(
+                enabled = !busy && safeIndex < pages.lastIndex,
+                onClick = { movePage(safeIndex, safeIndex + 1) },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    Icons.Filled.KeyboardArrowRight,
+                    contentDescription = "أخّر الصفحة",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -200,7 +252,30 @@ fun ReviewScreen(
                 PageThumb(
                     page = item,
                     selected = selected,
-                    onClick = { index = itemIndex }
+                    onClick = { index = itemIndex },
+                    modifier = Modifier.pointerInput(item.uri) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { dragAcc = 0f },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragAcc += amount.x
+                                val steps = (dragAcc / slotPx).roundToInt()
+                                if (steps != 0) {
+                                    val from = livePages.indexOfFirst { it.uri == item.uri }
+                                    val to = (from + steps).coerceIn(0, livePages.lastIndex)
+                                    if (from >= 0 && to != from) {
+                                        onPagesChange(
+                                            livePages.toMutableList().also { it.add(to, it.removeAt(from)) }
+                                        )
+                                        index = to
+                                        dragAcc -= steps * slotPx
+                                    }
+                                }
+                            },
+                            onDragEnd = { dragAcc = 0f },
+                            onDragCancel = { dragAcc = 0f }
+                        )
+                    }
                 )
             }
             item {
@@ -260,7 +335,12 @@ private fun AddTile(label: String, enabled: Boolean, onClick: () -> Unit, conten
 }
 
 @Composable
-private fun PageThumb(page: PageEdit, selected: Boolean, onClick: () -> Unit) {
+private fun PageThumb(
+    page: PageEdit,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(null, page.uri, page.rotation, page.filter) {
         value = withContext(Dispatchers.IO) {
@@ -269,7 +349,7 @@ private fun PageThumb(page: PageEdit, selected: Boolean, onClick: () -> Unit) {
     }
     val border = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(width = 54.dp, height = 68.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)

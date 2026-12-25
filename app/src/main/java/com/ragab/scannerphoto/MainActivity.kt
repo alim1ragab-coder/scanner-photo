@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { Ads.start(this) }
         enableEdgeToEdge()
         store = ScanStore(applicationContext)
         cleanTemp()

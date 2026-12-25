@@ -1,6 +1,8 @@
 package com.ragab.scannerphoto.ui
 
 import android.net.Uri
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -32,6 +34,12 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -44,6 +52,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -81,6 +90,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ragab.scannerphoto.AdsBanner
 import com.ragab.scannerphoto.R
 import com.ragab.scannerphoto.data.Exporter
 import com.ragab.scannerphoto.data.ScanDoc
@@ -141,6 +151,7 @@ fun ScannerApp(
     var renameTarget by remember { mutableStateOf<ScanDoc?>(null) }
     var deleteTarget by remember { mutableStateOf<ScanDoc?>(null) }
     var showAbout by remember { mutableStateOf(false) }
+    var screen by remember { mutableStateOf("home") }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(950)
@@ -262,6 +273,11 @@ fun ScannerApp(
                         saveScan(scan, name, keepCopy, shareAfter)
                     }
                 )
+            } else if (screen == "settings") {
+                SettingsScreen(
+                    onBack = { screen = "home" },
+                    onAbout = { showAbout = true }
+                )
             } else {
                 HomeScreen(
                     docs = docs,
@@ -281,6 +297,7 @@ fun ScannerApp(
                         }
                     },
                     onAbout = { showAbout = true },
+                    onSettings = { screen = "settings" },
                     onOpen = { doc ->
                         if (!Exporter.openPdf(context, store.fileFor(doc.id))) {
                             notify("مفيش تطبيق على الجهاز بيفتح PDF.")
@@ -371,7 +388,8 @@ fun ScannerApp(
                     Spacer(Modifier.height(12.dp))
                 Text(
                     "ماسح مستندات عربي بيحوّل ورقك لـ PDF نضيف.\n\n" +
-                        "الصور بتتعالج على جهازك، ومفيش أي رفع لأي سيرفر، ومفيش حساب ولا إعلانات.\n\n" +
+                        "الصور بتتعالج على جهازك، ومفيش أي رفع لأي سيرفر، ومفيش حساب.\n" +
+                        "الإعلان الوحيد بانر صغير تحت الصفحة الرئيسية.\n\n" +
                         "الإصدار " + versionName()
                 )
                 }
@@ -395,19 +413,26 @@ private fun HomeScreen(
     hasImages: (String) -> Boolean,
     onShareImages: (ScanDoc) -> Unit,
     onAbout: () -> Unit,
+    onSettings: () -> Unit,
     onOpen: (ScanDoc) -> Unit,
     onShare: (ScanDoc) -> Unit,
     onExport: (ScanDoc) -> Unit,
     onRename: (ScanDoc) -> Unit,
     onDelete: (ScanDoc) -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    val shown = remember(docs, query) {
+        val q = query.trim()
+        if (q.isEmpty()) docs else docs.filter { normalizeArabic(it.name).contains(normalizeArabic(q)) }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { HomeHeader(onAbout = onAbout) }
+            item { HomeHeader(onAbout = onAbout, onSettings = onSettings) }
             item { Hero() }
             item {
                 TileGrid(
@@ -418,12 +443,23 @@ private fun HomeScreen(
                     onScanCard = onScanCard
                 )
             }
-            item { FilesHeader(count = docs.size) }
+            item { FilesHeader(count = shown.size) }
+            item { SearchField(query = query, onQueryChange = { query = it }) }
 
             if (docs.isEmpty()) {
                 item { EmptyCard() }
+            } else if (shown.isEmpty()) {
+                item {
+                    Text(
+                        "مفيش ملف اسمه فيه «${query.trim()}»",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
             } else {
-                items(docs, key = { it.id }) { doc ->
+                items(shown, key = { it.id }) { doc ->
                     DocRow(
                         doc = doc,
                         hasImages = hasImages(doc.id),
@@ -530,7 +566,7 @@ private fun SplashScreen() {
 }
 
 @Composable
-private fun HomeHeader(onAbout: () -> Unit) {
+private fun HomeHeader(onAbout: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -573,6 +609,13 @@ private fun HomeHeader(onAbout: () -> Unit) {
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF1B6B3A),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            )
+        }
+        IconButton(onClick = onSettings) {
+            Icon(
+                Icons.Filled.Settings,
+                contentDescription = "الإعدادات",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         IconButton(onClick = onAbout) {
@@ -723,17 +766,12 @@ private fun ScanningOverlay() {
  */
 @Composable
 private fun AdBanner() {
+    // المساحة محجوزة بنفس الارتفاع دايماً، والبانر بيتملي جوّاها لو الإعلان اتحمّل.
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth().height(56.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                "مساحة إعلان",
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-            )
-        }
+        AdsBanner(modifier = Modifier.fillMaxWidth().height(56.dp))
     }
 }
 
@@ -1066,6 +1104,197 @@ private fun formatSize(bytes: Long): String {
 private fun whenTime(millis: Long): String {
     val fmt = SimpleDateFormat("dd-MM HH:mm", Locale.US)
     return fmt.format(Date(millis))
+}
+
+private const val SUPPORT_EMAIL = "support@scanphoto.app"
+private const val PRIVACY_URL = "https://alim1ragab-coder.github.io/scanner-photo/privacy.html"
+private const val PLAY_URL = "https://play.google.com/store/apps/details?id=com.ragab.scannerphoto"
+
+/** يوحّد الألف والتاء المربوطة والتشكيل عشان البحث بالعربي يلاقي. */
+private fun normalizeArabic(text: String): String {
+    val out = StringBuilder()
+    for (ch in text) {
+        when (ch) {
+            'أ', 'إ', 'آ', 'ٱ' -> out.append('ا')
+            'ى' -> out.append('ي')
+            'ة' -> out.append('ه')
+            'ؤ' -> out.append('و')
+            'ئ' -> out.append('ي')
+            in '\u064B'..'\u0652' -> Unit
+            'ـ' -> Unit
+            else -> out.append(ch)
+        }
+    }
+    return out.toString().lowercase()
+}
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        placeholder = {
+            Text("دوّر على ملف بالاسم", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+        leadingIcon = {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        shape = RoundedCornerShape(14.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+    )
+}
+
+@Composable
+private fun SettingsScreen(onBack: () -> Unit, onAbout: () -> Unit) {
+    val context = LocalContext.current
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 18.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.Filled.ArrowBack,
+                    contentDescription = "رجوع",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text("الإعدادات", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                SettingsRow(
+                    title = "عن التطبيق",
+                    subtitle = "ماسح مستندات عربي بيشتغل على جهازك",
+                    icon = Icons.Filled.Info,
+                    onClick = onAbout
+                )
+            }
+            item {
+                SettingsRow(
+                    title = "الإصدار",
+                    subtitle = versionName(),
+                    icon = Icons.Filled.Settings,
+                    onClick = null
+                )
+            }
+            item {
+                SettingsRow(
+                    title = "سياسة الخصوصية",
+                    subtitle = "بتتفتح في المتصفح",
+                    icon = Icons.Filled.Lock,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_URL)))
+                        }
+                    }
+                )
+            }
+            item {
+                SettingsRow(
+                    title = "شارك التطبيق",
+                    subtitle = "ابعت اللينك لأي حد",
+                    icon = Icons.Filled.Share,
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "Scan Photo Lite — ماسح مستندات: $PLAY_URL")
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(send, "شارك التطبيق")) }
+                    }
+                )
+            }
+            item {
+                SettingsRow(
+                    title = "قيّم التطبيق",
+                    subtitle = "تقييمك بيفرق",
+                    icon = Icons.Filled.Star,
+                    onClick = {
+                        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.ragab.scannerphoto"))
+                        try {
+                            context.startActivity(market)
+                        } catch (missing: ActivityNotFoundException) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PLAY_URL))) }
+                        }
+                    }
+                )
+            }
+            item {
+                SettingsRow(
+                    title = "تواصل معنا",
+                    subtitle = SUPPORT_EMAIL,
+                    icon = Icons.Filled.Email,
+                    onClick = {
+                        val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$SUPPORT_EMAIL")).apply {
+                            putExtra(Intent.EXTRA_SUBJECT, "Scan Photo Lite ${versionName()}")
+                        }
+                        runCatching { context.startActivity(mail) }
+                    }
+                )
+            }
+            item {
+                Text(
+                    "كل المسح والمعالجة بيتموا على جهازك، ومفيش رفع لأي سيرفر.\n" +
+                        "الإعلان الوحيد في التطبيق بانر صغير تحت الصفحة الرئيسية.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: (() -> Unit)?
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onClick != null) {
+                Icon(
+                    Icons.Filled.KeyboardArrowLeft,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 private fun versionName(): String = com.ragab.scannerphoto.BuildConfig.VERSION_NAME

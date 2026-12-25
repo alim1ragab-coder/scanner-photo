@@ -139,3 +139,14 @@ the photo, adjust the crop, choose the filter, then export.
   two-tone "ScanPhoto"+pale "Lite"), adaptive foreground per density (mark inside the 66/108 safe zone),
   white background, and res/drawable-nodpi/app_mark.png for the header + splash.
 - Header tile and splash tile are now white with the new mark; adaptive XMLs point at @mipmap/ic_launcher_foreground.
+
+## 2026-12-26 00:59 — build 28 shipped the lens icon
+- Build #28 (run 51860235227, commit a5f197e) -> /downloads/ScanPhoto-1.0.28.apk, versionCode 28, upload key.
+- Verified inside the APK: res/drawable-nodpi-v4/app_icon.png, new mipmap ic_launcher (all densities),
+  adaptive foreground per density + white background, and the new SplashScreen (scale + fade + light sweep
+  + Arabic subtitle, 950ms total).
+- CI gotcha again: pushes made by bootstrap (GITHUB_TOKEN) do NOT trigger build.yml, and a build on the
+  tarball-upload commit builds the OLD source. Correct loop: upload tarball -> edit bootstrap.yml (bootstrap
+  unpacks + commits source) -> edit bootstrap.yml once more -> that commit triggers build on the new source.
+- Splash preview: /workspace/mockups/splash_gif.py -> /downloads/splash-preview.gif (300x620, 34 frames, 283KB).
+- Icon source: /workspace/mockups/icon_lens.py (SVG), assets via make_assets.py, sheet via final_icon_sheet.py.
