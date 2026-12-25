@@ -1,6 +1,9 @@
 package com.ragab.scannerphoto.ui
 
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +63,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -127,9 +133,20 @@ fun ScannerApp(
     var version by remember { mutableIntStateOf(0) }
     val docs = remember(version) { store.list() }
 
+    var splashDone by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ScanDoc?>(null) }
     var deleteTarget by remember { mutableStateOf<ScanDoc?>(null) }
     var showAbout by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(950)
+        splashDone = true
+    }
+
+    if (!splashDone) {
+        SplashScreen()
+        return
+    }
 
     LaunchedEffect(errorText) {
         val message = errorText
@@ -338,7 +355,7 @@ fun ScannerApp(
     if (showAbout) {
         AlertDialog(
             onDismissRequest = { showAbout = false },
-            title = { Text("Scan Photo") },
+            title = { Text("Scan Photo Lite") },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(
@@ -442,6 +459,55 @@ private fun HomeScreen(
 }
 
 @Composable
+private fun SplashScreen() {
+    val entrance = remember { Animatable(0.86f) }
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { entrance.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing)) }
+        fade.animateTo(1f, tween(durationMillis = 300))
+    }
+    Box(
+        modifier = Modifier.fillMaxSize().background(Brand),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .scale(entrance.value)
+                    .alpha(fade.value)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(BrandDeep),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(84.dp)
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Scan Photo Lite",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White,
+                modifier = Modifier.alpha(fade.value)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "ماسح المستندات",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.alpha(fade.value)
+            )
+        }
+    }
+}
+
+@Composable
 private fun HomeHeader(onAbout: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -465,14 +531,14 @@ private fun HomeHeader(onAbout: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
-                    "Scan Photo",
-                    fontSize = 21.sp,
+                    "Scan Photo Lite",
+                    fontSize = 18.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    "DOCUMENT SCANNER",
-                    fontSize = 8.5.sp,
+                    "ماسح المستندات",
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

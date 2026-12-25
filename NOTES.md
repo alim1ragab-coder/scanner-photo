@@ -110,3 +110,9 @@ the photo, adjust the crop, choose the filter, then export.
   has unpacked the source, so those two runs fail on purpose (new build.gradle without ML Kit + old sources).
   The only run that counts is the manual one fired after bootstrap finishes.
 - CameraX gotcha: CameraController has no `flashMode`; it is `imageCaptureFlashMode`.
+
+## 2026-12-26 00:15 — rename, splash, logo pending
+- Display name "Scan Photo Lite", Arabic subtitle «ماسح المستندات» (strings.xml app_name, home header lockup,
+  splash, about dialog). Downloads folder for exported PDFs renamed to "Scan Photo Lite".
+- In-app splash: deep-red screen, mark scales 0.86->1 + fades in over ~520ms, then home after 950ms.
+- Icon NOT changed yet: Ali is picking between three logo directions.

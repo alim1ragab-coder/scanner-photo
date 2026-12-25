@@ -13,7 +13,7 @@ import java.io.File
 /** Saving, sharing and opening the PDFs. No storage permission is ever requested. */
 object Exporter {
 
-    private const val FOLDER = "سكانر فوتو"
+    private const val FOLDER = "Scan Photo Lite"
 
     /** Copies [source] into the phone's Downloads folder under a readable name. */
     fun exportToDownloads(context: Context, source: File, displayName: String): Boolean {
