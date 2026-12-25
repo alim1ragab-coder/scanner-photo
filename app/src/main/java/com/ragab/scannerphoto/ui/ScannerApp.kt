@@ -541,18 +541,18 @@ private fun TileGrid(
         Tile(
             art = R.drawable.art_capture_card,
             description = "تصوير بطاقة",
-            modifier = Modifier.fillMaxWidth().height(118.dp),
+            modifier = Modifier.fillMaxWidth().height(136.dp),
             onClick = onScanCard
         )
     }
 }
 
-/** One home tile: the picture says what it does, no words on it. */
+/** One home tile: the picture plus a short caption under it. */
 @Composable
 private fun Tile(art: Int, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
+    Column(
         modifier = modifier
-            .height(146.dp)
+            .height(162.dp)
             .shadow(6.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surface)
@@ -562,7 +562,16 @@ private fun Tile(art: Int, description: String, modifier: Modifier = Modifier, o
             painter = painterResource(art),
             contentDescription = description,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+        Text(
+            text = description,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)
         )
     }
 }

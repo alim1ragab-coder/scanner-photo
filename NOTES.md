@@ -102,3 +102,11 @@ the photo, adjust the crop, choose the filter, then export.
 - Manifest: CAMERA permission + camera.any feature (not required). Dependencies: camera-core/camera2/lifecycle/view 1.4.2.
 - 00:10 Ali: keep card capture, put it on the home page -> the grid is now five tiles; تصوير بطاقة is the
   full-width fifth tile (art_capture_card). The separate card row is gone.
+- Build of the camera/filters/home source: run 51854909105 (build #16), completed successfully, 2m12s.
+  Release build-16 -> /downloads/ScanPhoto-1.0.16.apk (versionCode 16, versionName 1.0.16, same upload cert,
+  CameraScreen present in classes3.dex).
+- Home mockup: /workspace/mockups/home5.py -> /downloads/scanner-home-v3.png.
+- CI note: the tarball-upload commit and the bootstrap.yml commit both trigger build.yml BEFORE the bootstrap
+  has unpacked the source, so those two runs fail on purpose (new build.gradle without ML Kit + old sources).
+  The only run that counts is the manual one fired after bootstrap finishes.
+- CameraX gotcha: CameraController has no `flashMode`; it is `imageCaptureFlashMode`.
