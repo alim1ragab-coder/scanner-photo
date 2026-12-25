@@ -26,3 +26,6 @@ jobs:
           ls -lh app/build/outputs/bundle/release/
           gh release create aab --title "AAB" --notes "Release bundle from commit ${{ github.sha }}." || true
           gh release upload aab app/build/outputs/bundle/release/*.aab --clobber
+
+
+# trigger 014359
