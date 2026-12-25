@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -477,11 +478,11 @@ private fun SplashScreen() {
                     .scale(entrance.value)
                     .alpha(fade.value)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(BrandDeep),
+                    .background(Color.White),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    painter = painterResource(R.drawable.app_mark),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(84.dp)
@@ -518,11 +519,12 @@ private fun HomeHeader(onAbout: () -> Unit) {
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Brand),
+                    .background(Color.White)
+                    .border(1.dp, Color(0xFFE7DBD5), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    painter = painterResource(R.drawable.app_mark),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(40.dp)

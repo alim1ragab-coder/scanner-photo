@@ -116,3 +116,26 @@ the photo, adjust the crop, choose the filter, then export.
   splash, about dialog). Downloads folder for exported PDFs renamed to "Scan Photo Lite".
 - In-app splash: deep-red screen, mark scales 0.86->1 + fades in over ~520ms, then home after 950ms.
 - Icon NOT changed yet: Ali is picking between three logo directions.
+
+## 2026-12-26 00:25 — build 22 delivered
+- Commit c4e3c69 built as build #22 (run 51856636698); APK versionCode 22, label "Scan Photo Lite".
+- Signed locally -> /downloads/ScanPhoto-1.0.22.apk, cert SHA-256 f6aa...862e (same upload key).
+- CI signing still unavailable (no KEYSTORE_B64 secret): always download the release APK and re-run /workspace/sign.sh.
+- Manual "Run workflow" on the Actions page does NOT register (panel button clicks don't dispatch);
+  push a commit to main instead - that reliably triggers build.yml on the current HEAD.
+- Logo directions A (stack) / B (S monogram) / C (lens): /workspace/mockups/logos1.py ->
+  /downloads/scanner-logo-directions.png + logo-{A,B,C}-icon-1024.png. Picked A as recommendation.
+- Home mock with new lockup: /workspace/mockups/home5.py -> /downloads/scanner-home-v5.png.
+
+## 2026-12-26 00:42 — glossy logo set (Ali sent a reference sheet)
+- /workspace/mockups/logos3.py -> /downloads/scanner-logo-glossy.png + logo-{g1,g2,g3,g2-name}-icon-1024.png
+- G1 beam / G2 glossy arc / G3 lens; all deep-red gradient ground + brackets + folded-corner page.
+- Recommendation: G2 without the name for the launcher, with-name version for splash + Play listing.
+- Manifest icon still untouched; waiting for Ali's letter.
+
+## 2026-12-26 00:48 — lens icon wired
+- Ali picked the white-ground/red-brackets/glossy-lens/red-band composition.
+- /workspace/mockups/icon_lens.py + make_assets.py generate: mipmap ic_launcher + ic_launcher_round (band,
+  two-tone "ScanPhoto"+pale "Lite"), adaptive foreground per density (mark inside the 66/108 safe zone),
+  white background, and res/drawable-nodpi/app_mark.png for the header + splash.
+- Header tile and splash tile are now white with the new mark; adaptive XMLs point at @mipmap/ic_launcher_foreground.
