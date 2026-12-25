@@ -1,37 +1,62 @@
-# Scanner Photo — build notes (state at 2026-12-25 22:40 EET)
+# Scan Photo — state at 2026-12-25 23:15 EET
 
-## What exists
-- Source: `/workspace/scanner` (Gradle project, Kotlin + Compose, package `com.ragab.scannerphoto`)
-  - `app/src/main/java/com/ragab/scannerphoto/MainActivity.kt` — ML Kit Document Scanner flow:
-    document scan (PDF + JPEG), card flow (front JPEG, dialog, back JPEG, merged to one PDF)
-  - `.../CardPdf.kt` — merges page JPEGs into an A4 PDF with android.graphics.pdf (no extra deps)
-  - `.../ui/ScannerApp.kt` — home, files list, result screen, rename/delete/about dialogs
-  - `.../ui/Theme.kt` — colours from the approved mockups, forces RTL
-  - `.../data/ScanStore.kt` — JSON index in SharedPreferences + PDFs in filesDir/scans
-  - `.../data/Exporter.kt` — MediaStore Downloads export (API 29+), share, open, name sanitising
-- Keystore: `/workspace/scanner/keys/upload.jks` (alias `scanner`, store/key password `ScannerPhoto2026`,
-  validity 10000 days). This is the upload key: keep it, every later APK must be signed with it.
-- Mockups: `/workspace/mockups` (`build.py` = 6 screens, `home2.py` = final home) → PNGs in `/downloads`.
-- Toolchain downloaded: `/workspace/tools/jdk17`, `/workspace/tools/gradle-8.13`, `/workspace/tools/sdk`
-  (cmdline-tools + build-tools 35/36 + platform-tools). Platform 36 was extracted by hand and is
-  NOT registered in the SDK metadata, so AGP tries to reinstall it into `platforms/android-36-2`.
+## Live
+- Repo: https://github.com/alim1ragab-coder/scanner-photo (public)
+- Builds: GitHub Actions, `.github/workflows/build.yml` — debug APK + release AAB, publishes an APK on Releases.
+- Last build: run 51848671639 → release `build-4` → APK versionName 1.0.4 / versionCode 4.
+- Delivered APK: `/downloads/ScanPhoto-1.0.4.apk`, re-signed with the upload key (cert SHA-256
+  f6aa33875f674a7b0d640b69a8a1b708941f82e349c1b90cf8f575b74741862e).
 
-## Not yet done in code
-- Keep every captured page as a JPEG next to the PDF (so a file can be shared as images too) and add
-  «مشاركة كصور» to the file menu. The final home mockup already promises this.
-- Gallery import entry point (`ACTION_GET_CONTENT` / Photo Picker) for "import as a new document" and
-  "add pages"; today gallery import only exists inside Google's scanner screen.
-- CI workflow `.github/workflows/build.yml` + GitHub repo.
+## Signing
+- Upload keystore: `/workspace/scanner/keys/upload.jks`, alias `scanner`, store+key password `ScannerPhoto2026`,
+  validity 10000 days. Every APK handed over must be signed with it so updates install over each other.
+- CI cannot sign yet: the vault GitHub token is a fine-grained PAT scoped to selected repos, so it cannot
+  create repos, push to a new one, or write Actions secrets. Until a token with repo admin exists, CI's
+  artifact is debug-signed and is re-signed locally with `bash /workspace/sign.sh`.
+- To make CI sign directly, add four secrets: `KEYSTORE_B64` (base64 of upload.jks), `KEYSTORE_PASSWORD`,
+  `KEY_ALIAS`, `KEY_PASSWORD`.
 
-## Why there is no APK yet
-- This box: 1 vCPU, ~2 GB RAM, and every bash call is capped at ~2 minutes.
-- A first Gradle build of a Compose app needs: platform 36 registered, ~400 MB of Maven artifacts,
-  then Kotlin+Compose compile. None of that fits in one 2-minute window, and a killed call kills Gradle.
-- /workspace also hit its 1 GB budget mid-install and started returning I/O errors; old archives were
-  deleted to recover. Keep `/workspace` lean.
+## How to change code (the credential wall)
+The PAT cannot push to this repo. The working loop is:
+1. Edit `/workspace/scanner`.
+2. `cd /workspace/scanner && tar czf /workspace/project.tgz --exclude=.git --exclude=keys --exclude=local.properties --exclude=build --exclude=.gradle --exclude=.github .`
+3. In the signed-in browser: repo → Add file → Upload files → upload `project.tgz` → Commit.
+4. Edit `.github/workflows/bootstrap.yml` (any trivial change) and commit — that triggers the bootstrap run,
+   which unpacks `project.tgz` and pushes the source. A push made by the workflow's own token does not
+   trigger `build.yml`, so afterwards run it from the Actions page: build.yml → Run workflow.
+`.github/workflows/build.yml` must NOT be inside project.tgz: the repo token cannot create or update
+workflow files, and the push would be rejected.
 
-## Fastest path to an APK
-1. GitHub repo + Actions (needs the one-time GitHub verification code for the account, then
-   `gh` works: create repo, push, set the keystore secrets, run the workflow). CI builds in one go.
-2. Or a machine with >=4 GB RAM and no 2-minute command cap: `gradle :app:assembleDebug` with
-   `JAVA_HOME=/workspace/tools/jdk17 ANDROID_HOME=/workspace/tools/sdk`.
+## App state
+- Package `com.ragab.scannerphoto`, display name "Scan Photo", minSdk 24, targetSdk 36, zero permissions.
+- Home: «امسح مستند», «تصوير بطاقة», «أو استورد صور من المعرض», files list, 56dp reserved ad slot at the bottom.
+- Card flow: front scan → «تحب تصوّر الضهر كمان؟» → back scan → one PDF named «بطاقة — <date>».
+- Every page is also stored as a JPEG (`<id>-<n>.jpg`); file menu has «مشاركة كصور».
+- Rename, delete, save to Downloads (MediaStore on API 29+), share PDF to WhatsApp/email/Drive.
+- Untested on a device: ML Kit camera/crop/filter screens are Google's own UI.
+
+## Artwork
+Nine 3D illustrations in `/downloads` (scan-document, capture-card, import-gallery, files-list, scan-screen,
+card-front, card-back-question (1), pdf-share, empty-state). Sent for approval, not wired in.
+
+## Open
+- Play readiness: privacy policy URL, data safety answers, 12-tester closed test for 14 days, $25 developer
+  account, AAB upload (artifact on the build run), content rating, ads declaration.
+
+## 2026-12-25 — artwork v2 delivered for approval
+- v1 set rejected ("الصور مش مفهومه"). Redrew all nine literal: hand+phone over paper, hand photographing a chip card, photo grid flying into a red folder, paper stack in red tray, top-down scan view, card+phone capture, phone showing front+back, PDF sheet wired to chat/mail/cloud icons, empty tray.
+- Files: /downloads/{scan-document,capture-card,import-gallery,files-list,scan-screen,card-front,card-back-question,pdf-share,empty-state}-v2.png (1072x1072).
+- Sent to parent in two messages (5+4) with per-screen descriptions + Play submission checklist. v1 superseded.
+- Artwork NOT wired into the app: awaiting Ali's approval via parent.
+
+## 2026-12-25 23:2x — artwork wired + new icon
+- Nine approved illustrations are now in `res/drawable-nodpi/art_*.webp` (512px, 144 KB total):
+  scan button hero (art_scan_document), card button thumb (art_capture_card), gallery line (art_import_gallery),
+  files header (art_files_list), scanning overlay (art_scan_screen), result thumb when isCard (art_card_front),
+  "تحب تصوّر الضهر؟" dialog (art_card_back), About dialog (art_pdf_share), empty state (art_empty_state).
+- Palette moved from teal to the artwork's deep red: Theme.kt now Brand #9D1923 / BrandDeep #6E1119 / Paper #FAF6F1.
+- New icon: deep red ground, white sheet, white scan brackets. mipmap-* legacy PNGs + mipmap-anydpi-v26 adaptive
+  (drawable/ic_launcher_foreground.png white mark on transparent, drawable/ic_launcher_background.png solid #9D1923).
+  Manifest: android:icon/@mipmap/ic_launcher, roundIcon/@mipmap/ic_launcher_round. Old drawable/ic_launcher.xml deleted.
+- Deliverable icon PNGs: /downloads/icon-square-1024.png, icon-square-512.png, icon-adaptive-foreground.png,
+  icon-adaptive-background.png, alternate red-bracket version icon-alternate-red-brackets-512.png.

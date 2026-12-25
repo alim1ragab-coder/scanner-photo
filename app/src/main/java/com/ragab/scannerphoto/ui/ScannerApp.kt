@@ -1,6 +1,7 @@
 package com.ragab.scannerphoto.ui
 
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,12 +63,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ragab.scannerphoto.R
 import com.ragab.scannerphoto.data.Exporter
 import com.ragab.scannerphoto.data.ScanDoc
 import com.ragab.scannerphoto.data.ScanStore
@@ -232,6 +236,7 @@ fun ScannerApp(
                     onRename = { doc -> renameTarget = doc },
                     onDelete = { doc -> deleteTarget = doc }
                 )
+                if (scanning) ScanningOverlay()
             }
         }
     }
@@ -240,7 +245,18 @@ fun ScannerApp(
         AlertDialog(
             onDismissRequest = onBackNo,
             title = { Text("تحب تصوّر الضهر كمان؟") },
-            text = { Text("لو صوّرت الضهر، الوش والضهر هيتحطوا في نفس ملف الـ PDF.") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painter = painterResource(R.drawable.art_card_back),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(132.dp).clip(RoundedCornerShape(16.dp))
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("لو صوّرت الضهر، الوش والضهر هيتحطوا في نفس ملف الـ PDF.")
+                }
+            },
             confirmButton = {
                 TextButton(onClick = onBackYes) { Text("أيوه، صوّر الضهر") }
             },
@@ -286,11 +302,20 @@ fun ScannerApp(
             onDismissRequest = { showAbout = false },
             title = { Text("Scan Photo") },
             text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painter = painterResource(R.drawable.art_pdf_share),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp))
+                    )
+                    Spacer(Modifier.height(12.dp))
                 Text(
                     "ماسح مستندات عربي بيحوّل ورقك لـ PDF نضيف.\n\n" +
                         "الصور بتتعالج على جهازك، ومفيش أي رفع لأي سيرفر، ومفيش حساب ولا إعلانات.\n\n" +
                         "الإصدار " + versionName()
                 )
+                }
             },
             confirmButton = {
                 TextButton(onClick = { showAbout = false }) { Text("تمام") }
@@ -365,6 +390,13 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Image(
+                    painter = painterResource(R.drawable.art_import_gallery),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp))
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     "أو استورد صور من المعرض",
                     fontSize = 13.sp,
@@ -380,7 +412,16 @@ private fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("ملفاتك", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(R.drawable.art_files_list),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp))
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("ملفاتك", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceVariant
@@ -438,6 +479,39 @@ private fun HomeScreen(
     }
 }
 
+@Composable
+private fun ScanningOverlay() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.art_scan_screen),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(172.dp).clip(RoundedCornerShape(18.dp))
+                )
+                Spacer(Modifier.height(14.dp))
+                Text("جاري فتح الماسح…", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "صوّر الورقة، والجهاز هيقص الحواف ويحسّن الوضوح لوحده.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
 /**
  * Reserved room for a 320x50 banner (AdMob later).
  * No SDK, no network, no ad call: it only keeps the space so the files list is never covered.
@@ -466,9 +540,19 @@ private fun ScanButton(scanning: Boolean, onScan: () -> Unit) {
             .height(138.dp)
             .shadow(10.dp, RoundedCornerShape(26.dp))
             .clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Teal, TealDeep)))
+            .background(Brush.linearGradient(listOf(Brand, BrandDeep)))
             .clickable(enabled = !scanning) { onScan() }
     ) {
+        Image(
+            painter = painterResource(R.drawable.art_scan_document),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 14.dp)
+                .size(108.dp)
+                .clip(RoundedCornerShape(20.dp))
+        )
         Column(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -515,15 +599,14 @@ private fun CardScanButton(scanning: Boolean, onScanCard: () -> Unit) {
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            Image(
+                painter = painterResource(R.drawable.art_capture_card),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("ID", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(16.dp))
+            )
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("تصوير بطاقة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -548,6 +631,13 @@ private fun EmptyCard() {
             .padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Image(
+            painter = painterResource(R.drawable.art_empty_state),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(132.dp).clip(RoundedCornerShape(18.dp))
+        )
+        Spacer(Modifier.height(12.dp))
         Text("مفيش ملفات لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text(
@@ -694,19 +784,30 @@ private fun ResultScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 76.dp, height = 98.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "PDF",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                if (outcome.isCard) {
+                    Image(
+                        painter = painterResource(R.drawable.art_card_front),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = 76.dp, height = 98.dp)
+                            .clip(RoundedCornerShape(10.dp))
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 76.dp, height = 98.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "PDF",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
