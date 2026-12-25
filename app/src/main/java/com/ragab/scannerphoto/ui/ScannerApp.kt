@@ -1,0 +1,831 @@
+package com.ragab.scannerphoto.ui
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ragab.scannerphoto.data.Exporter
+import com.ragab.scannerphoto.data.ScanDoc
+import com.ragab.scannerphoto.data.ScanStore
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** What ML Kit hands back when the scan flow finishes. */
+data class ScanOutcome(
+    val file: File,
+    val pageCount: Int,
+    val isCard: Boolean,
+    val pages: List<Uri>
+)
+
+@Composable
+fun ScannerApp(
+    store: ScanStore,
+    outcome: ScanOutcome?,
+    scanning: Boolean,
+    errorText: String?,
+    askForBack: Boolean,
+    onStartScan: () -> Unit,
+    onStartCard: () -> Unit,
+    onImportGallery: () -> Unit,
+    onBackYes: () -> Unit,
+    onBackNo: () -> Unit,
+    onErrorShown: () -> Unit,
+    onOutcomeHandled: () -> Unit
+) {
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var version by remember { mutableIntStateOf(0) }
+    val docs = remember(version) { store.list() }
+
+    var renameTarget by remember { mutableStateOf<ScanDoc?>(null) }
+    var deleteTarget by remember { mutableStateOf<ScanDoc?>(null) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    LaunchedEffect(errorText) {
+        val message = errorText
+        if (message != null) {
+            snackbar.showSnackbar(message)
+            onErrorShown()
+        }
+    }
+
+    fun notify(message: String) {
+        scope.launch { snackbar.showSnackbar(message) }
+    }
+
+    fun saveScan(scan: ScanOutcome, rawName: String, keepCopy: Boolean, shareAfter: Boolean) {
+        val id = store.newId()
+        val file = store.fileFor(id)
+        val copied = try {
+            scan.file.inputStream().use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            scan.file.delete()
+            file.exists() && file.length() > 0L
+        } catch (t: Throwable) {
+            false
+        }
+        // Keep every page as an image too, so the file can be shared as pictures.
+        scan.pages.forEachIndexed { index, uri ->
+            val target = store.imageFileFor(id, index + 1)
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            } catch (t: Throwable) {
+                target.delete()
+            }
+        }
+        if (!copied) {
+            file.delete()
+            notify("مقدرناش نحفظ الملف. جرّب تاني.")
+            return
+        }
+        val fullName = Exporter.sanitize(rawName)
+        val displayName = Exporter.stripPdf(fullName)
+        store.add(
+            ScanDoc(
+                id = id,
+                name = displayName,
+                createdAt = System.currentTimeMillis(),
+                pageCount = scan.pageCount,
+                sizeBytes = file.length()
+            )
+        )
+        version++
+        onOutcomeHandled()
+
+        if (keepCopy) {
+            val exported = Exporter.exportToDownloads(context, file, fullName)
+            if (!exported) notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في التنزيلات.")
+        }
+
+        if (shareAfter) {
+            Exporter.sharePdf(context, file, fullName)
+        } else {
+            scope.launch {
+                val answer = snackbar.showSnackbar(
+                    message = "تم حفظ «$displayName»",
+                    actionLabel = "مشاركة",
+                    withDismissAction = false,
+                    duration = SnackbarDuration.Long
+                )
+                if (answer == SnackbarResult.ActionPerformed) {
+                    Exporter.sharePdf(context, file, fullName)
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) }
+    ) { padding ->
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val scan = outcome
+            if (scan != null) {                ResultScreen(
+                    outcome = scan,
+                    onCancel = onOutcomeHandled,
+                    onSave = { name, keepCopy, shareAfter ->
+                        saveScan(scan, name, keepCopy, shareAfter)
+                    }
+                )
+            } else {
+                HomeScreen(
+                    docs = docs,
+                    scanning = scanning,
+                    onScan = onStartScan,
+                    onScanCard = onStartCard,
+                    onImportGallery = onImportGallery,
+                    hasImages = { id -> store.imagesFor(id).isNotEmpty() },
+                    onShareImages = { doc ->
+                        val images = store.imagesFor(doc.id)
+                        if (images.isEmpty()) {
+                            notify("مفيش صور محفوظة للملف ده.")
+                        } else {
+                            Exporter.shareImages(context, images, doc.name)
+                        }
+                    },
+                    onAbout = { showAbout = true },
+                    onOpen = { doc ->
+                        if (!Exporter.openPdf(context, store.fileFor(doc.id))) {
+                            notify("مفيش تطبيق على الجهاز بيفتح PDF.")
+                        }
+                    },
+                    onShare = { doc ->
+                        Exporter.sharePdf(context, store.fileFor(doc.id), doc.name + ".pdf")
+                    },
+                    onExport = { doc ->
+                        val ok = Exporter.exportToDownloads(context, store.fileFor(doc.id), doc.name + ".pdf")
+                        notify(if (ok) "اتنسخ في التنزيلات" else "مقدرناش ننسخ في التنزيلات")
+                    },
+                    onRename = { doc -> renameTarget = doc },
+                    onDelete = { doc -> deleteTarget = doc }
+                )
+            }
+        }
+    }
+
+    if (askForBack) {
+        AlertDialog(
+            onDismissRequest = onBackNo,
+            title = { Text("تحب تصوّر الضهر كمان؟") },
+            text = { Text("لو صوّرت الضهر، الوش والضهر هيتحطوا في نفس ملف الـ PDF.") },
+            confirmButton = {
+                TextButton(onClick = onBackYes) { Text("أيوه، صوّر الضهر") }
+            },
+            dismissButton = {
+                TextButton(onClick = onBackNo) { Text("لأ، الوش بس") }
+            }
+        )
+    }
+
+    renameTarget?.let { doc ->        RenameDialog(
+            initial = doc.name,
+            onDismiss = { renameTarget = null },
+            onConfirm = { newName ->
+                store.rename(doc.id, Exporter.stripPdf(Exporter.sanitize(newName)))
+                version++
+                renameTarget = null
+            }
+        )
+    }
+
+    deleteTarget?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("حذف الملف؟") },
+            text = { Text("«${doc.name}» هيتحذف من التطبيق. النسخة اللي في التنزيلات مش هتتأثر.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.delete(doc.id)
+                    version++
+                    deleteTarget = null
+                }) {
+                    Text("حذف", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            title = { Text("سكانر فوتو") },
+            text = {
+                Text(
+                    "ماسح مستندات عربي بيحوّل ورقك لـ PDF نضيف.\n\n" +
+                        "الصور بتتعالج على جهازك، ومفيش أي رفع لأي سيرفر، ومفيش حساب ولا إعلانات.\n\n" +
+                        "الإصدار " + versionName()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showAbout = false }) { Text("تمام") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    docs: List<ScanDoc>,
+    scanning: Boolean,
+    onScan: () -> Unit,
+    onScanCard: () -> Unit,
+    onImportGallery: () -> Unit,
+    hasImages: (String) -> Boolean,
+    onShareImages: (ScanDoc) -> Unit,
+    onAbout: () -> Unit,
+    onOpen: (ScanDoc) -> Unit,
+    onShare: (ScanDoc) -> Unit,
+    onExport: (ScanDoc) -> Unit,
+    onRename: (ScanDoc) -> Unit,
+    onDelete: (ScanDoc) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "سكانر فوتو",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "صوّر ورقك، نضّفه، وطلّعه PDF في ثانية.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onAbout) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = "عن التطبيق",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        item { ScanButton(scanning = scanning, onScan = onScan) }
+
+        item { CardScanButton(scanning = scanning, onScanCard = onScanCard) }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = !scanning) { onImportGallery() }
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "أو استورد صور من المعرض",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("ملفاتك", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = if (docs.isEmpty()) "مفيش ملفات" else "${docs.size} ملفات",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        if (docs.isEmpty()) {
+            item { EmptyCard() }
+        } else {
+            items(docs, key = { it.id }) { doc ->
+                DocRow(
+                    doc = doc,
+                    hasImages = hasImages(doc.id),
+                    onOpen = { onOpen(doc) },
+                    onShare = { onShare(doc) },
+                    onShareImages = { onShareImages(doc) },
+                    onExport = { onExport(doc) },
+                    onRename = { onRename(doc) },
+                    onDelete = { onDelete(doc) }
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "كل المسح بيتم على جهازك — مفيش رفع لأي سيرفر",
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanButton(scanning: Boolean, onScan: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(138.dp)
+            .shadow(10.dp, RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(Teal, TealDeep)))
+            .clickable(enabled = !scanning) { onScan() }
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(20.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = if (scanning) "جاري فتح الماسح…" else "امسح مستند جديد",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "تصوير · قص الحواف · تحسين الوضوح",
+                fontSize = 12.5.sp,
+                color = Color.White.copy(alpha = 0.86f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardScanButton(scanning: Boolean, onScanCard: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(enabled = !scanning) { onScanCard() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("ID", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("تصوير بطاقة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "الوش، وبعده بيسألك تصوّر الضهر",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyCard() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("مفيش ملفات لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "اضغط «امسح مستند جديد» وهتلاقي ملفاتك هنا.",
+            fontSize = 12.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun DocRow(
+    doc: ScanDoc,
+    hasImages: Boolean,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onShareImages: () -> Unit,
+    onExport: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 46.dp, height = 56.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "PDF",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f).clickable { onOpen() }) {
+                Text(
+                    doc.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "${pages(doc.pageCount)} · ${formatSize(doc.sizeBytes)} · ${whenTime(doc.createdAt)}",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "خيارات",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("فتح") },
+                        onClick = { menuOpen = false; onOpen() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("مشاركة") },
+                        leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                        onClick = { menuOpen = false; onShare() }
+                    )
+                    if (hasImages) {
+                        DropdownMenuItem(
+                            text = { Text("مشاركة كصور") },
+                            onClick = { menuOpen = false; onShareImages() }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("إعادة تسمية") },
+                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                        onClick = { menuOpen = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("حفظ نسخة في التنزيلات") },
+                        onClick = { menuOpen = false; onExport() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("حذف", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultScreen(
+    outcome: ScanOutcome,
+    onCancel: () -> Unit,
+    onSave: (String, Boolean, Boolean) -> Unit
+) {
+    var name by remember { mutableStateOf(if (outcome.isCard) cardName() else defaultName()) }
+    var keepCopy by remember { mutableStateOf(true) }
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onCancel) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "رجوع")
+            }
+            Text(
+                "المستند جاهز",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 76.dp, height = 98.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "PDF",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(pages(outcome.pageCount), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        "اتحسّنت واتقصّت · PDF",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "اسم الملف",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        )
+
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("حفظ نسخة في التنزيلات", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        "تظهر في تطبيق الملفات وعلى واتساب",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = keepCopy, onCheckedChange = { keepCopy = it })
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "الملف بيتحفظ على جهازك — مفيش رفع لأي سيرفر",
+            fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.weight(1f))
+
+        Button(
+            onClick = { onSave(name, keepCopy, false) },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        ) {
+            Text("حفظ", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { onSave(name, keepCopy, true) },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text("مشاركة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun RenameDialog(
+    initial: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إعادة تسمية") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text) }) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+private fun defaultName(): String {
+    val fmt = SimpleDateFormat("dd-MM-yyyy HH-mm", Locale.US)
+    return "مستند " + fmt.format(Date())
+}
+
+private fun cardName(): String {
+    val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.US)
+    return "بطاقة — " + fmt.format(Date())
+}
+
+private fun pages(count: Int): String = when {
+    count <= 0 -> "صفحة واحدة"
+    count == 1 -> "صفحة واحدة"
+    count == 2 -> "صفحتان"
+    count <= 10 -> "$count صفحات"
+    else -> "$count صفحة"
+}
+
+private fun formatSize(bytes: Long): String {
+    val kb = bytes / 1024.0
+    return if (kb < 1000) {
+        "${kb.toInt().coerceAtLeast(1)} ك.ب"
+    } else {
+        String.format(Locale.US, "%.1f", kb / 1024.0) + " م.ب"
+    }
+}
+
+private fun whenTime(millis: Long): String {
+    val fmt = SimpleDateFormat("dd-MM HH:mm", Locale.US)
+    return fmt.format(Date(millis))
+}
+
+private fun versionName(): String = com.ragab.scannerphoto.BuildConfig.VERSION_NAME
