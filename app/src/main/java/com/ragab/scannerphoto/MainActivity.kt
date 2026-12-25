@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
             return@registerForActivityResult
         }
         val scanned = GmsDocumentScanningResult.fromActivityResultIntent(data)
+        if (scanned == null) {
+            errorText = "مقدرناش نقرا نتيجة المسح. جرّب تاني."
+            resetCard()
+            return@registerForActivityResult
+        }
         val pageUris = scanned.pages?.map { it.imageUri } ?: emptyList()
         when (mode) {
             Mode.DOCUMENT -> {

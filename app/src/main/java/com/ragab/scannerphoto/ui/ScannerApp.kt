@@ -284,7 +284,7 @@ fun ScannerApp(
     if (showAbout) {
         AlertDialog(
             onDismissRequest = { showAbout = false },
-            title = { Text("سكانر فوتو") },
+            title = { Text("Scan Photo") },
             text = {
                 Text(
                     "ماسح مستندات عربي بيحوّل ورقك لـ PDF نضيف.\n\n" +
@@ -315,9 +315,10 @@ private fun HomeScreen(
     onRename: (ScanDoc) -> Unit,
     onDelete: (ScanDoc) -> Unit
 ) {
+    Column(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 26.dp),
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -328,7 +329,7 @@ private fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "سكانر فوتو",
+                        "Scan Photo",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -431,6 +432,28 @@ private fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+        AdBanner()
+    }
+}
+
+/**
+ * Reserved room for a 320x50 banner (AdMob later).
+ * No SDK, no network, no ad call: it only keeps the space so the files list is never covered.
+ */
+@Composable
+private fun AdBanner() {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().height(56.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                "مساحة إعلان",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            )
         }
     }
 }
