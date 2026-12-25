@@ -235,16 +235,16 @@ private fun applyFlash(controller: LifecycleCameraController, mode: FlashMode) {
     try {
         when (mode) {
             FlashMode.OFF -> {
-                controller.flashMode = ImageCapture.FLASH_MODE_OFF
+                controller.imageCaptureFlashMode = ImageCapture.FLASH_MODE_OFF
                 controller.cameraControl?.enableTorch(false)
             }
             FlashMode.ALWAYS -> {
-                controller.flashMode = ImageCapture.FLASH_MODE_OFF
+                controller.imageCaptureFlashMode = ImageCapture.FLASH_MODE_OFF
                 controller.cameraControl?.enableTorch(true)
             }
             FlashMode.CAPTURE -> {
                 controller.cameraControl?.enableTorch(false)
-                controller.flashMode = ImageCapture.FLASH_MODE_ON
+                controller.imageCaptureFlashMode = ImageCapture.FLASH_MODE_ON
             }
         }
     } catch (t: Throwable) {
