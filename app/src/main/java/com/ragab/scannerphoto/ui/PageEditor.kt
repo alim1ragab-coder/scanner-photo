@@ -17,8 +17,21 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** How an imported page is turned into the printed page. */
-enum class PageFilter { ORIGINAL, GRAY, SCAN }
+/** The CamScanner-style filters, in the order they are offered. */
+enum class PageFilter(val label: String) {
+    MAGIC("سحري"),
+    ORIGINAL("أصلي"),
+    LIGHTEN("تفتيح"),
+    TEXT("توضيح نص"),
+    GRAY("رمادي"),
+    BW("أبيض وأسود"),
+    SHARPEN("حاد"),
+    OUTLINE("مخطط");
+
+    companion object {
+        val ordered = listOf(MAGIC, ORIGINAL, LIGHTEN, TEXT, GRAY, BW, SHARPEN, OUTLINE)
+    }
+}
 
 /**
  * One page on its way to a PDF: the picked image, its rotation, the four crop corners
@@ -28,7 +41,7 @@ enum class PageFilter { ORIGINAL, GRAY, SCAN }
 class PageEdit(
     val uri: Uri,
     val rotation: Int = 0,
-    val filter: PageFilter = PageFilter.SCAN,
+    val filter: PageFilter = PageFilter.MAGIC,
     val quad: FloatArray = fullQuad()
 ) {
     fun with(rotation: Int = this.rotation, filter: PageFilter = this.filter, quad: FloatArray = this.quad) =
@@ -213,16 +226,17 @@ object PageEditor {
         if (filter == PageFilter.ORIGINAL) return bitmap
         val w = bitmap.width
         val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
-            val gray = ((r * 77 + g * 150 + b * 29) shr 8).coerceIn(0, 255)
-            val value = if (filter == PageFilter.GRAY) gray else scan(gray)
-            pixels[i] = (0xFF shl 24) or (value shl 16) or (value shl 8) or value
+        val source = IntArray(w * h)
+        bitmap.getPixels(source, 0, w, 0, 0, w, h)
+        val pixels = when (filter) {
+            PageFilter.MAGIC -> magic(source)
+            PageFilter.LIGHTEN -> lighten(source)
+            PageFilter.TEXT -> text(source)
+            PageFilter.GRAY -> gray(source)
+            PageFilter.BW -> blackAndWhite(source)
+            PageFilter.SHARPEN -> sharpen(source, w, h)
+            PageFilter.OUTLINE -> outline(source, w, h)
+            PageFilter.ORIGINAL -> source
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
@@ -230,11 +244,130 @@ object PageEditor {
         return out
     }
 
-    /** Paper goes white, ink goes black, with a soft edge so photos do not turn into noise. */
-    private fun scan(gray: Int): Int {
-        val low = 108f
-        val high = 186f
-        val t = ((gray - low) / (high - low)).coerceIn(0f, 1f)
+    private fun clamp(value: Float): Int = value.roundToInt().coerceIn(0, 255)
+
+    private fun luma(r: Int, g: Int, b: Int): Int = ((r * 77 + g * 150 + b * 29) shr 8).coerceIn(0, 255)
+
+    private fun greyPixel(value: Int): Int = (0xFF shl 24) or (value shl 16) or (value shl 8) or value
+
+    /** سحري: colours lifted and paper pushed to white, like CamScanner's auto mode. */
+    private fun magic(pixels: IntArray): IntArray {
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            val grey = luma(r, g, b).toFloat()
+            var nr = grey + (r - grey) * 1.45f
+            var ng = grey + (g - grey) * 1.45f
+            var nb = grey + (b - grey) * 1.45f
+            nr = (nr - 128f) * 1.16f + 128f + 10f
+            ng = (ng - 128f) * 1.16f + 128f + 10f
+            nb = (nb - 128f) * 1.16f + 128f + 10f
+            pixels[i] = (0xFF shl 24) or (clamp(nr) shl 16) or (clamp(ng) shl 8) or clamp(nb)
+        }
+        return pixels
+    }
+
+    /** تفتيح: brighter paper without washing the ink out. */
+    private fun lighten(pixels: IntArray): IntArray {
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            val nr = (r - 128f) * 1.04f + 128f + 30f
+            val ng = (g - 128f) * 1.04f + 128f + 30f
+            val nb = (b - 128f) * 1.04f + 128f + 30f
+            pixels[i] = (0xFF shl 24) or (clamp(nr) shl 16) or (clamp(ng) shl 8) or clamp(nb)
+        }
+        return pixels
+    }
+
+    /** توضيح نص: grey with a hard stretch so the letters stand out. */
+    private fun text(pixels: IntArray): IntArray {
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val grey = luma((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            pixels[i] = greyPixel(contrast(grey, 120f, 200f))
+        }
+        return pixels
+    }
+
+    private fun gray(pixels: IntArray): IntArray {
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            pixels[i] = greyPixel(luma((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF))
+        }
+        return pixels
+    }
+
+    /** أبيض وأسود: a clean two-tone page. */
+    private fun blackAndWhite(pixels: IntArray): IntArray {
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val grey = luma((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+            val t = ((grey - 138f) / 22f).coerceIn(0f, 1f)
+            pixels[i] = greyPixel((t * 255f).roundToInt().coerceIn(0, 255))
+        }
+        return pixels
+    }
+
+    /** حاد: 5, -1, -1, -1, -1 convolution on every channel. */
+    private fun sharpen(src: IntArray, w: Int, h: Int): IntArray {
+        val out = IntArray(src.size)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
+                    out[i] = src[i]
+                    continue
+                }
+                val p = src[i]
+                val l = src[i - 1]
+                val r = src[i + 1]
+                val u = src[i - w]
+                val d = src[i + w]
+                val cr = 5 * ((p shr 16) and 0xFF) - ((l shr 16) and 0xFF) - ((r shr 16) and 0xFF) -
+                    ((u shr 16) and 0xFF) - ((d shr 16) and 0xFF)
+                val cg = 5 * ((p shr 8) and 0xFF) - ((l shr 8) and 0xFF) - ((r shr 8) and 0xFF) -
+                    ((u shr 8) and 0xFF) - ((d shr 8) and 0xFF)
+                val cb = 5 * (p and 0xFF) - (l and 0xFF) - (r and 0xFF) - (u and 0xFF) - (d and 0xFF)
+                out[i] = (0xFF shl 24) or (clamp(cr.toFloat()) shl 16) or (clamp(cg.toFloat()) shl 8) or
+                    clamp(cb.toFloat())
+            }
+        }
+        return out
+    }
+
+    /** مخطط: white paper, black outlines (Sobel on the grey channel, inverted). */
+    private fun outline(src: IntArray, w: Int, h: Int): IntArray {
+        val grey = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            grey[i] = luma((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF)
+        }
+        val out = IntArray(src.size)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
+                    out[i] = greyPixel(255)
+                    continue
+                }
+                val gx = grey[i - w - 1] + 2 * grey[i - w] + grey[i - w + 1] -
+                    grey[i + w - 1] - 2 * grey[i + w] - grey[i + w + 1]
+                val gy = grey[i - w - 1] + 2 * grey[i - 1] + grey[i + w - 1] -
+                    grey[i - w + 1] - 2 * grey[i + 1] - grey[i + w + 1]
+                val magnitude = (abs(gx) + abs(gy)) / 4
+                out[i] = greyPixel((255 - magnitude.coerceIn(0, 255)))
+            }
+        }
+        return out
+    }
+
+    private fun contrast(value: Int, low: Float, high: Float): Int {
+        val t = ((value - low) / (high - low)).coerceIn(0f, 1f)
         val smooth = t * t * (3f - 2f * t)
         return (smooth * 255f).roundToInt().coerceIn(0, 255)
     }

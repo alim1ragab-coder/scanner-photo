@@ -81,3 +81,24 @@ the photo, adjust the crop, choose the filter, then export.
 - Manifest: configChanges on MainActivity so rotating the phone no longer drops the review/result state.
 - Scan path unchanged: Google's scanner already does crop + filter + preview; both paths end in the same
   name → save → share pipeline.
+- Build of the review-step source: run 51852667904 (build #10), completed successfully, 1m39s.
+  Release build-10 -> app-debug.apk -> re-signed to /downloads/ScanPhoto-1.0.10.apk (versionCode 10,
+  versionName 1.0.10, same upload cert). ReviewScreen/PageEditor confirmed inside classes3.dex.
+- Review screen mockup: /workspace/mockups/review1.py -> /downloads/scanner-review-screen.png.
+- Delivered to main: APK + mockup + build link, with the two caveats (camera path unchanged on purpose;
+  crop/drag still untested on a real device).
+
+## 2026-12-26 00:0x — CamScanner-style rework (Ali's 4 asks)
+1. Home rebuilt to his mockup: logo tile (ic_launcher_foreground on Brand) + "Scan Photo / DOCUMENT SCANNER" +
+   green Offline pill, hero title/subtitle, 2x2 image tiles (scan-document, import-gallery, pdf-share, files-list)
+   with no text on them, card entry kept as a small row under the grid, files list below, ad strip pinned at the bottom.
+2. PageFilter is now 8 CamScanner-style filters (سحري، أصلي، تفتيح، توضيح نص، رمادي، أبيض وأسود، حاد، مخطط) with
+   live preview in the review screen; sharpen/outline are 3x3 kernels, magic/lighten are colour curves.
+3. ML Kit document scanner removed. New ui/CameraScreen.kt on CameraX (LifecycleCameraController + PreviewView),
+   manual shutter only, no auto capture. Capture goes straight into the review screen.
+4. FlashMode OFF / ALWAYS (torch) / CAPTURE (flashMode ON at the shot), cycled from the camera top bar.
+5. Card flow kept and reachable from the home card row: front -> "تحب تصوّر الضهر كمان؟" -> back -> one PDF.
+   New: "ملفات PDF" tile opens the system PDF picker and hands the file to a viewer app.
+- Manifest: CAMERA permission + camera.any feature (not required). Dependencies: camera-core/camera2/lifecycle/view 1.4.2.
+- 00:10 Ali: keep card capture, put it on the home page -> the grid is now five tiles; تصوير بطاقة is the
+  full-width fifth tile (art_capture_card). The separate card row is gone.

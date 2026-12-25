@@ -78,6 +78,7 @@ fun ReviewScreen(
     onPagesChange: (List<PageEdit>) -> Unit,
     onCancel: () -> Unit,
     onAddMore: () -> Unit,
+    onShootMore: () -> Unit,
     onDone: () -> Unit
 ) {
     val context = LocalContext.current
@@ -143,36 +144,19 @@ fun ReviewScreen(
         ) {
             Text("الفلتر", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
-            FilterChip(
-                selected = page?.filter == PageFilter.SCAN,
-                onClick = { page?.let { replace(it.with(filter = PageFilter.SCAN)) } },
-                label = { Text("ماسح", fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = Color.White
-                )
-            )
-            Spacer(Modifier.width(6.dp))
-            FilterChip(
-                selected = page?.filter == PageFilter.GRAY,
-                onClick = { page?.let { replace(it.with(filter = PageFilter.GRAY)) } },
-                label = { Text("رمادي", fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = Color.White
-                )
-            )
-            Spacer(Modifier.width(6.dp))
-            FilterChip(
-                selected = page?.filter == PageFilter.ORIGINAL,
-                onClick = { page?.let { replace(it.with(filter = PageFilter.ORIGINAL)) } },
-                label = { Text("أصلي", fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = Color.White
-                )
-            )
-            Spacer(Modifier.weight(1f))
+            LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(PageFilter.ordered) { _, item ->
+                    FilterChip(
+                        selected = page?.filter == item,
+                        onClick = { page?.let { replace(it.with(filter = item)) } },
+                        label = { Text(item.label, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
             IconButton(onClick = { page?.let { replace(it.with(rotation = it.rotation + 1)) } }) {
                 Icon(
                     Icons.Filled.Refresh,
@@ -220,20 +204,17 @@ fun ReviewScreen(
                 )
             }
             item {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier
-                        .size(width = 54.dp, height = 68.dp)
-                        .clickable(enabled = !busy) { onAddMore() }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Filled.Add,
-                            contentDescription = "زوّد صور",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                AddTile(label = "صور", enabled = !busy, onClick = onAddMore) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = "زوّد صور من المعرض",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            item {
+                AddTile(label = "صوّر", enabled = !busy, onClick = onShootMore) {
+                    Text("📷", fontSize = 17.sp)
                 }
             }
         }
@@ -254,6 +235,27 @@ fun ReviewScreen(
             )
         }
         Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun AddTile(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .size(width = 54.dp, height = 68.dp)
+            .clickable(enabled = enabled) { onClick() }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            content()
+            Spacer(Modifier.height(2.dp))
+            Text(label, fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

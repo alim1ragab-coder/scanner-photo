@@ -93,20 +93,30 @@ data class ScanOutcome(
 fun ScannerApp(
     store: ScanStore,
     outcome: ScanOutcome?,
-    scanning: Boolean,
     errorText: String?,
     askForBack: Boolean,
+    reviewPages: List<PageEdit>?,
+    reviewBusy: Boolean,
+    cameraOpen: Boolean,
+    flash: FlashMode,
+    cameraTitle: String,
+    cameraHint: String,
     onStartScan: () -> Unit,
     onStartCard: () -> Unit,
     onImportGallery: () -> Unit,
-    reviewPages: List<PageEdit>?,
-    reviewBusy: Boolean,
+    onFiles: () -> Unit,
+    onPdfFiles: () -> Unit,
     onReviewChange: (List<PageEdit>) -> Unit,
     onReviewCancel: () -> Unit,
     onReviewAddMore: () -> Unit,
+    onReviewShootMore: () -> Unit,
     onReviewDone: () -> Unit,
+    onFlashChange: (FlashMode) -> Unit,
+    onCaptured: (Uri) -> Unit,
+    onCameraClose: () -> Unit,
     onBackYes: () -> Unit,
     onBackNo: () -> Unit,
+    onCameraError: (String) -> Unit,
     onErrorShown: () -> Unit,
     onOutcomeHandled: () -> Unit
 ) {
@@ -204,13 +214,24 @@ fun ScannerApp(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             val scan = outcome
             val review = reviewPages
-            if (review != null && review.isNotEmpty()) {
+            if (cameraOpen) {
+                CameraScreen(
+                    flash = flash,
+                    title = cameraTitle,
+                    hint = cameraHint,
+                    onFlashChange = onFlashChange,
+                    onCaptured = onCaptured,
+                    onClose = onCameraClose,
+                    onError = onCameraError
+                )
+            } else if (review != null && review.isNotEmpty()) {
                 ReviewScreen(
                     pages = review,
                     busy = reviewBusy,
                     onPagesChange = onReviewChange,
                     onCancel = onReviewCancel,
                     onAddMore = onReviewAddMore,
+                    onShootMore = onReviewShootMore,
                     onDone = onReviewDone
                 )
             } else if (scan != null) {                ResultScreen(
@@ -223,10 +244,12 @@ fun ScannerApp(
             } else {
                 HomeScreen(
                     docs = docs,
-                    scanning = scanning,
+                    scanning = cameraOpen,
                     onScan = onStartScan,
                     onScanCard = onStartCard,
                     onImportGallery = onImportGallery,
+                    onFiles = onFiles,
+                    onPdfFiles = onPdfFiles,
                     hasImages = { id -> store.imagesFor(id).isNotEmpty() },
                     onShareImages = { doc ->
                         val images = store.imagesFor(doc.id)
@@ -252,7 +275,6 @@ fun ScannerApp(
                     onRename = { doc -> renameTarget = doc },
                     onDelete = { doc -> deleteTarget = doc }
                 )
-                if (scanning) ScanningOverlay()
             }
         }
     }
@@ -347,6 +369,8 @@ private fun HomeScreen(
     onScan: () -> Unit,
     onScanCard: () -> Unit,
     onImportGallery: () -> Unit,
+    onFiles: () -> Unit,
+    onPdfFiles: () -> Unit,
     hasImages: (String) -> Boolean,
     onShareImages: (ScanDoc) -> Unit,
     onAbout: () -> Unit,
@@ -357,143 +381,212 @@ private fun HomeScreen(
     onDelete: (ScanDoc) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().weight(1f),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Scan Photo",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { HomeHeader(onAbout = onAbout) }
+            item { Hero() }
+            item {
+                TileGrid(
+                    onScan = onScan,
+                    onImportGallery = onImportGallery,
+                    onFiles = onFiles,
+                    onPdfFiles = onPdfFiles,
+                    onScanCard = onScanCard
+                )
+            }
+            item { FilesHeader(count = docs.size) }
+
+            if (docs.isEmpty()) {
+                item { EmptyCard() }
+            } else {
+                items(docs, key = { it.id }) { doc ->
+                    DocRow(
+                        doc = doc,
+                        hasImages = hasImages(doc.id),
+                        onOpen = { onOpen(doc) },
+                        onShare = { onShare(doc) },
+                        onShareImages = { onShareImages(doc) },
+                        onExport = { onExport(doc) },
+                        onRename = { onRename(doc) },
+                        onDelete = { onDelete(doc) }
                     )
-                    Spacer(Modifier.height(4.dp))
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        "صوّر ورقك، نضّفه، وطلّعه PDF في ثانية.",
-                        fontSize = 13.sp,
+                        "كل المسح بيتم على جهازك — مفيش رفع لأي سيرفر",
+                        fontSize = 10.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = onAbout) {
-                    Icon(
-                        Icons.Filled.Info,
-                        contentDescription = "عن التطبيق",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
+        AdBanner()
+    }
+}
 
-        item { ScanButton(scanning = scanning, onScan = onScan) }
-
-        item { CardScanButton(scanning = scanning, onScanCard = onScanCard) }
-
-        item {
-            Row(
+@Composable
+private fun HomeHeader(onAbout: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = !scanning) { onImportGallery() }
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brand),
+                contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.art_import_gallery),
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp))
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(40.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
                 Text(
-                    "أو استورد صور من المعرض",
-                    fontSize = 13.sp,
+                    "Scan Photo",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    "DOCUMENT SCANNER",
+                    fontSize = 8.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.art_files_list),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp))
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("ملفاتك", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = if (docs.isEmpty()) "مفيش ملفات" else "${docs.size} ملفات",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-
-        if (docs.isEmpty()) {
-            item { EmptyCard() }
-        } else {
-            items(docs, key = { it.id }) { doc ->
-                DocRow(
-                    doc = doc,
-                    hasImages = hasImages(doc.id),
-                    onOpen = { onOpen(doc) },
-                    onShare = { onShare(doc) },
-                    onShareImages = { onShareImages(doc) },
-                    onExport = { onExport(doc) },
-                    onRename = { onRename(doc) },
-                    onDelete = { onDelete(doc) }
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Filled.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "كل المسح بيتم على جهازك — مفيش رفع لأي سيرفر",
-                    fontSize = 10.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-    }
-        AdBanner()
+        Spacer(Modifier.weight(1f))
+        Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFDFF3E4)) {
+            Text(
+                "Offline",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF1B6B3A),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            )
+        }
+        IconButton(onClick = onAbout) {
+            Icon(
+                Icons.Filled.Info,
+                contentDescription = "عن التطبيق",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
+
+@Composable
+private fun Hero() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            "امسح مستنداتك بسهولة",
+            fontSize = 25.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "حوّل أوراقك إلى ملفات PDF بجودة عالية وفي ثوانٍ.",
+            fontSize = 12.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun TileGrid(
+    onScan: () -> Unit,
+    onImportGallery: () -> Unit,
+    onFiles: () -> Unit,
+    onPdfFiles: () -> Unit,
+    onScanCard: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(R.drawable.art_scan_document, "امسح مستند", Modifier.weight(1f), onScan)
+            Tile(R.drawable.art_import_gallery, "استيراد صور", Modifier.weight(1f), onImportGallery)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(R.drawable.art_pdf_share, "ملفات PDF", Modifier.weight(1f), onPdfFiles)
+            Tile(R.drawable.art_files_list, "ملفاتي", Modifier.weight(1f), onFiles)
+        }
+        Tile(
+            art = R.drawable.art_capture_card,
+            description = "تصوير بطاقة",
+            modifier = Modifier.fillMaxWidth().height(118.dp),
+            onClick = onScanCard
+        )
+    }
+}
+
+/** One home tile: the picture says what it does, no words on it. */
+@Composable
+private fun Tile(art: Int, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .height(146.dp)
+            .shadow(6.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
+    ) {
+        Image(
+            painter = painterResource(art),
+            contentDescription = description,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun FilesHeader(count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text("ملفاتك", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+            Text(
+                text = if (count == 0) "مفيش ملفات" else "$count ملفات",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
 
 @Composable
 private fun ScanningOverlay() {
@@ -544,95 +637,6 @@ private fun AdBanner() {
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
             )
-        }
-    }
-}
-
-@Composable
-private fun ScanButton(scanning: Boolean, onScan: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(138.dp)
-            .shadow(10.dp, RoundedCornerShape(26.dp))
-            .clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Brand, BrandDeep)))
-            .clickable(enabled = !scanning) { onScan() }
-    ) {
-        Image(
-            painter = painterResource(R.drawable.art_scan_document),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 14.dp)
-                .size(108.dp)
-                .clip(RoundedCornerShape(20.dp))
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(20.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = if (scanning) "جاري فتح الماسح…" else "امسح مستند جديد",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = "تصوير · قص الحواف · تحسين الوضوح",
-                fontSize = 12.5.sp,
-                color = Color.White.copy(alpha = 0.86f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun CardScanButton(scanning: Boolean, onScanCard: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(92.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(enabled = !scanning) { onScanCard() }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Image(
-                painter = painterResource(R.drawable.art_capture_card),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(16.dp))
-            )
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text("تصوير بطاقة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "الوش، وبعده بيسألك تصوّر الضهر",
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
     }
 }

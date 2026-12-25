@@ -1,23 +1,22 @@
 package com.ragab.scannerphoto
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.ragab.scannerphoto.data.ScanStore
 import com.ragab.scannerphoto.ui.AppTheme
+import com.ragab.scannerphoto.ui.FlashMode
 import com.ragab.scannerphoto.ui.PageEdit
 import com.ragab.scannerphoto.ui.PageEditor
 import com.ragab.scannerphoto.ui.ScanOutcome
@@ -32,78 +31,32 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: ScanStore
 
     private var outcome by mutableStateOf<ScanOutcome?>(null)
-    private var scanning by mutableStateOf(false)
     private var errorText by mutableStateOf<String?>(null)
     private var askForBack by mutableStateOf(false)
     private var reviewPages by mutableStateOf<List<PageEdit>?>(null)
     private var reviewBusy by mutableStateOf(false)
+    private var cameraOpen by mutableStateOf(false)
+    private var flash by mutableStateOf(FlashMode.OFF)
 
-    private var mode = Mode.DOCUMENT
+    private var target = Target.SCAN
     private var cardFrontUri: Uri? = null
 
-    private enum class Mode { DOCUMENT, CARD_FRONT, CARD_BACK }
+    /** Where the next photo goes when the shutter is pressed. */
+    private enum class Target { SCAN, REVIEW_PAGE, CARD_FRONT, CARD_BACK }
 
-    private val scanLauncher = registerForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        scanning = false
-        if (result.resultCode != Activity.RESULT_OK) {
-            resetCard()
-            return@registerForActivityResult
+    private val cameraTitle: String
+        get() = when (target) {
+            Target.CARD_FRONT -> "صوّر وش البطاقة"
+            Target.CARD_BACK -> "صوّر ضهر البطاقة"
+            Target.REVIEW_PAGE -> "صفحة جديدة"
+            Target.SCAN -> "صوّر الورقة كاملة جوه الكادر"
         }
-        val data = result.data
-        if (data == null) {
-            resetCard()
-            return@registerForActivityResult
-        }
-        val scanned = GmsDocumentScanningResult.fromActivityResultIntent(data)
-        if (scanned == null) {
-            errorText = "مقدرناش نقرا نتيجة المسح. جرّب تاني."
-            resetCard()
-            return@registerForActivityResult
-        }
-        val pageUris = scanned.pages?.map { it.imageUri } ?: emptyList()
-        when (mode) {
-            Mode.DOCUMENT -> {
-                val pdf = scanned.pdf
-                if (pdf == null) {
-                    errorText = "مقدرناش نجهّز ملف الـ PDF. جرّب تاني."
-                    return@registerForActivityResult
-                }
-                val file = tempFile("doc")
-                if (!copyTo(pdf.uri, file)) {
-                    errorText = "مقدرناش نحفظ الصفحات. جرّب تاني."
-                    return@registerForActivityResult
-                }
-                outcome = ScanOutcome(
-                    file = file,
-                    pageCount = pdf.pageCount,
-                    isCard = false,
-                    pages = pageUris
-                )
-            }
 
-            Mode.CARD_FRONT -> {
-                val page = pageUris.firstOrNull()
-                if (page == null) {
-                    errorText = "مقدرناش نقرا صورة البطاقة. جرّب تاني."
-                    resetCard()
-                    return@registerForActivityResult
-                }
-                cardFrontUri = page
-                mode = Mode.DOCUMENT
-                askForBack = true
-            }
-
-            Mode.CARD_BACK -> {
-                val back = pageUris.firstOrNull()
-                val front = cardFrontUri
-                mode = Mode.DOCUMENT
-                cardFrontUri = null
-                finishCard(listOfNotNull(front, back))
-            }
+    private val cameraHint: String
+        get() = when (target) {
+            Target.CARD_FRONT, Target.CARD_BACK -> "حط البطاقة على سطح مستوي، والإضاءة تكون من فوق."
+            else -> "قرّب الورقة على قد ما تقدر، وبعدين تقدر تعدّل الأركان والفلتر."
         }
-    }
 
     private val galleryLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -113,6 +66,23 @@ class MainActivity : ComponentActivity() {
         val current = reviewPages
         // Picking more photos while reviewing adds pages instead of starting over.
         reviewPages = (current ?: emptyList()) + picked
+    }
+
+    private val pdfLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (t: Throwable) {
+            // some providers do not offer a persistable grant; viewing still works
+        }
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/pdf")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(view)
+        } catch (e: ActivityNotFoundException) {
+            errorText = "مفيش تطبيق على الجهاز بيفتح PDF."
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -125,21 +95,34 @@ class MainActivity : ComponentActivity() {
                 ScannerApp(
                     store = store,
                     outcome = outcome,
-                    scanning = scanning,
                     errorText = errorText,
                     askForBack = askForBack,
-                    onStartScan = { startScan(Mode.DOCUMENT) },
-                    onStartCard = { startScan(Mode.CARD_FRONT) },
-                    onImportGallery = { galleryLauncher.launch("image/*") },
                     reviewPages = reviewPages,
                     reviewBusy = reviewBusy,
+                    cameraOpen = cameraOpen,
+                    flash = flash,
+                    cameraTitle = cameraTitle,
+                    cameraHint = cameraHint,
+                    onStartScan = { openCamera(Target.SCAN) },
+                    onStartCard = { openCamera(Target.CARD_FRONT) },
+                    onImportGallery = { galleryLauncher.launch("image/*") },
+                    onFiles = { /* the files list is on the same screen */ },
+                    onPdfFiles = { openPdfPicker() },
                     onReviewChange = { reviewPages = it },
                     onReviewCancel = { reviewPages = null },
                     onReviewAddMore = { galleryLauncher.launch("image/*") },
+                    onReviewShootMore = { openCamera(Target.REVIEW_PAGE) },
                     onReviewDone = { finishReview(reviewPages ?: emptyList()) },
+                    onFlashChange = { flash = it },
+                    onCaptured = { uri -> handleCapture(uri) },
+                    onCameraClose = { cameraOpen = false },
+                    onCameraError = { message ->
+                        cameraOpen = false
+                        errorText = message
+                    },
                     onBackYes = {
                         askForBack = false
-                        startScan(Mode.CARD_BACK)
+                        openCamera(Target.CARD_BACK)
                     },
                     onBackNo = {
                         askForBack = false
@@ -154,7 +137,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Imported pages go through the same finish line as a scan: one PDF, plus a JPEG per page. */
+    private fun openCamera(next: Target) {
+        target = next
+        errorText = null
+        cameraOpen = true
+    }
+
+    private fun handleCapture(uri: Uri) {
+        cameraOpen = false
+        when (target) {
+            Target.SCAN -> {
+                reviewPages = listOf(PageEdit(uri))
+                target = Target.SCAN
+            }
+
+            Target.REVIEW_PAGE -> {
+                reviewPages = (reviewPages ?: emptyList()) + PageEdit(uri)
+                target = Target.SCAN
+            }
+
+            Target.CARD_FRONT -> {
+                cardFrontUri = uri
+                askForBack = true
+                target = Target.SCAN
+            }
+
+            Target.CARD_BACK -> {
+                val front = cardFrontUri
+                cardFrontUri = null
+                target = Target.SCAN
+                finishCard(listOfNotNull(front, uri))
+            }
+        }
+    }
+
+    private fun openPdfPicker() {
+        try {
+            pdfLauncher.launch(arrayOf("application/pdf"))
+        } catch (t: Throwable) {
+            errorText = "مفيش تطبيق على الجهاز بيفتح PDF."
+        }
+    }
+
+    /** Imported and photographed pages go through the same finish line: one PDF, a JPEG per page. */
     private fun finishReview(pages: List<PageEdit>) {
         if (pages.isEmpty()) {
             reviewPages = null
@@ -200,35 +225,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startScan(next: Mode) {
-        if (scanning) return
-        errorText = null
-        scanning = true
-        mode = next
-        val builder = GmsDocumentScannerOptions.Builder()
-            .setGalleryImportAllowed(true)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-        if (next == Mode.CARD_FRONT || next == Mode.CARD_BACK) {
-            builder.setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            builder.setPageLimit(1)
-        } else {
-            builder.setResultFormats(
-                GmsDocumentScannerOptions.RESULT_FORMAT_PDF,
-                GmsDocumentScannerOptions.RESULT_FORMAT_JPEG
-            )
-        }
-        GmsDocumentScanning.getClient(builder.build())
-            .getStartScanIntent(this)
-            .addOnSuccessListener { sender ->
-                scanLauncher.launch(IntentSenderRequest.Builder(sender).build())
-            }
-            .addOnFailureListener { e ->
-                scanning = false
-                mode = Mode.DOCUMENT
-                errorText = scanErrorMessage(e)
-            }
-    }
-
     private fun finishCard(pages: List<Uri>) {
         if (pages.isEmpty()) {
             errorText = "مفيش صورة للبطاقة. جرّب تاني."
@@ -242,12 +238,6 @@ class MainActivity : ComponentActivity() {
         outcome = ScanOutcome(file = file, pageCount = pages.size, isCard = true, pages = pages)
     }
 
-    private fun resetCard() {
-        mode = Mode.DOCUMENT
-        cardFrontUri = null
-        askForBack = false
-    }
-
     private fun tempFile(prefix: String): File =
         File(cacheDir, "$prefix-${System.currentTimeMillis()}.pdf")
 
@@ -257,27 +247,10 @@ class MainActivity : ComponentActivity() {
                 if (!f.isFile) return@forEach
                 if (f.name.endsWith(".pdf") && f.name.contains("-")) f.delete()
                 if (f.name.startsWith("page-") && f.name.endsWith(".jpg")) f.delete()
+                if (f.name.startsWith("shot-") && f.name.endsWith(".jpg")) f.delete()
             }
         } catch (t: Throwable) {
             // ignore
-        }
-    }
-
-    private fun copyTo(uri: Uri, target: File): Boolean = try {
-        contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        }
-        target.exists() && target.length() > 0L
-    } catch (t: Throwable) {
-        false
-    }
-
-    private fun scanErrorMessage(e: Exception): String {
-        val message = (e.message ?: "").lowercase()
-        return if (message.contains("unsupported") || message.contains("1.7") || message.contains("ram")) {
-            "الجهاز مش بيدعم الماسح. محتاج جهاز فيه خدمات جوجل بلاي وذاكرة 1.7 جيجا على الأقل."
-        } else {
-            "مقدرناش نفتح الماسح. اتأكد إن خدمات جوجل بلاي متحدّثة، وجرّب تاني."
         }
     }
 }
