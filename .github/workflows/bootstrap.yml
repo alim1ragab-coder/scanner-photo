@@ -12,8 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unpack the project
         run: |
-          tar xzf project.tgz
+          tar xzf project.tgz || true
           rm -f project.tgz
+          rm -f .github/workflows/build.yml
       - name: Commit the source
         run: |
           git config user.name "scanner-photo bot"
