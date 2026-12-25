@@ -22,29 +22,6 @@ jobs:
           git commit -m "Update the Scan Photo source" || true
           git push
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # re-seed 2026-12-25T23:23Z artwork v2 + icon
-
-
-
-
-
-
-
-
-
 # re-seed captions 2026-12-26T00:12Z
+# re-seed rename+splash 2026-12-26T00:18Z
