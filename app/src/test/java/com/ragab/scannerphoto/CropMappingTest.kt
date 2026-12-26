@@ -29,19 +29,43 @@ class CropMappingTest {
     }
 
     @Test
-    fun aShorterCanvasMovesTheHandlesWithThePicture() {
-        // The page strip took height from the canvas: same photo, same box width, less height.
-        val before = CropMapping(boxWidth = 1000f, boxHeight = 900f, bitmapWidth = 1200, bitmapHeight = 900)
-        val after = CropMapping(boxWidth = 1000f, boxHeight = 700f, bitmapWidth = 1200, bitmapHeight = 900)
-        assertTrue(after.fitHeight < before.fitHeight)
-        assertTrue(after.top > before.top)
+    fun aShorterCanvasKeepsTheHandlesOnThePicture() {
+        // Case 1: the canvas loses height while the photo is still limited by the width, so the
+        // picture keeps its size and only moves up. This is what the page strip did to the canvas:
+        // 200 px of height gone, so the picture and every handle move up by 100.
+        val tall = CropMapping(boxWidth = 1000f, boxHeight = 1200f, bitmapWidth = 1200, bitmapHeight = 900)
+        val shorter = CropMapping(boxWidth = 1000f, boxHeight = 1000f, bitmapWidth = 1200, bitmapHeight = 900)
+        assertEquals(tall.fitWidth, shorter.fitWidth, 0.001f)
+        assertEquals(tall.fitHeight, shorter.fitHeight, 0.001f)
+        assertEquals(tall.top - 100f, shorter.top, 0.001f)
         for (i in 0 until 8) {
-            val (bx, by) = handle(before, quad, i)
-            val (ax, ay) = handle(after, quad, i)
-            assertEquals("handle $i must not move across the width", bx, ax, 0.001f)
-            assertTrue("handle $i must follow the new height", ay != by)
-            // and the finger at the new place still grabs it, not the old place
-            assertEquals("handle $i after the resize", i, CropMapping.nearestHandle(after, quad, ax, ay, 30f))
+            val (tx, ty) = handle(tall, quad, i)
+            val (sx, sy) = handle(shorter, quad, i)
+            assertEquals("handle $i must keep its x", tx, sx, 0.001f)
+            assertEquals("handle $i must move up with the picture", ty - 100f, sy, 0.001f)
+            assertEquals(
+                "handle $i must still be grabbable where it is drawn",
+                i,
+                CropMapping.nearestHandle(shorter, quad, sx, sy, 30f)
+            )
+        }
+
+        // Case 2: the canvas gets short enough to become the limit itself. Now the picture shrinks,
+        // keeps its shape, and moves in both axes - and every handle still has to sit where it is
+        // drawn, which is the part a stale fit rect would break.
+        val narrow = CropMapping(boxWidth = 1000f, boxHeight = 700f, bitmapWidth = 1200, bitmapHeight = 900)
+        assertTrue("the width has to give way too", narrow.fitWidth < tall.fitWidth)
+        assertTrue(narrow.fitHeight < tall.fitHeight)
+        assertEquals(1200f / 900f, narrow.fitWidth / narrow.fitHeight, 0.001f)
+        assertEquals((1000f - narrow.fitWidth) / 2f, narrow.left, 0.001f)
+        assertEquals(0f, narrow.top, 0.001f)
+        for (i in 0 until 8) {
+            val (x, y) = handle(narrow, quad, i)
+            assertEquals(
+                "handle $i after the squeeze",
+                i,
+                CropMapping.nearestHandle(narrow, quad, x, y, 30f)
+            )
         }
     }
 
