@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private var outcome by mutableStateOf<ScanOutcome?>(null)
     private var errorText by mutableStateOf<String?>(null)
     private var askForBack by mutableStateOf(false)
+    private var cardAsk by mutableStateOf(false)
+    private var cardPreview by mutableStateOf(false)
     private var reviewPages by mutableStateOf<List<PageEdit>?>(null)
     private var reviewBusy by mutableStateOf(false)
     private var cameraOpen by mutableStateOf(false)
@@ -55,6 +57,10 @@ class MainActivity : ComponentActivity() {
 
     private var target = Target.SCAN
     private var cardFrontUri: Uri? = null
+    private var cardFront: PageEdit? = null
+    private var cardBack: PageEdit? = null
+    private var cardAwaitingBack by mutableStateOf(false)
+    private var cardBackReview by mutableStateOf(false)
 
     /** Where the next photo goes when the shutter is pressed. */
     private enum class Target { SCAN, REVIEW_PAGE, CARD_FRONT, CARD_BACK }
@@ -167,6 +173,20 @@ class MainActivity : ComponentActivity() {
                     outcome = outcome,
                     errorText = errorText,
                     askForBack = askForBack,
+                    cardAsk = cardAsk,
+                    cardPreview = cardPreview,
+                    cardFrontPage = cardFront,
+                    cardBackPage = cardBack,
+                    reviewDoneGate = { reviewDoneGate() },
+                    onCardBoth = {
+                        cardAsk = false
+                        openCamera(Target.CARD_BACK)
+                    },
+                    onCardFrontOnly = {
+                        cardAsk = false
+                        cardBack = null
+                    },
+                    onCardPreviewDone = { cardPreview = false },
                     reviewPages = reviewPages,
                     reviewBusy = reviewBusy,
                     cameraOpen = cameraOpen,
@@ -244,16 +264,17 @@ class MainActivity : ComponentActivity() {
             }
 
             Target.CARD_FRONT -> {
+                // The card goes through the same crop -> filter review as any other page.
                 cardFrontUri = uri
-                askForBack = true
+                cardAwaitingBack = true
+                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART))
                 target = Target.SCAN
             }
 
             Target.CARD_BACK -> {
-                val front = cardFrontUri
-                cardFrontUri = null
+                cardBackReview = true
+                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART))
                 target = Target.SCAN
-                finishCard(listOfNotNull(front, uri))
             }
         }
     }
@@ -267,27 +288,72 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Imported and photographed pages go through the same finish line: one PDF, a JPEG per page. */
+    /** Called when «التالي» is pressed. Returns true when the normal output choice should open. */
+    private fun reviewDoneGate(): Boolean {
+        if (cardAwaitingBack) {
+            cardFront = reviewPages?.firstOrNull()
+            reviewPages = null
+            cardAwaitingBack = false
+            cardAsk = true
+            return false
+        }
+        if (cardBackReview) {
+            cardBack = reviewPages?.firstOrNull()
+            reviewPages = null
+            cardBackReview = false
+            cardPreview = true
+            return false
+        }
+        return true
+    }
+
     private fun finishReview(pages: List<PageEdit>) {
-        if (pages.isEmpty()) {
+        val isCard = cardFront != null
+        val toRender = if (isCard) listOfNotNull(cardFront, cardBack) else pages
+        if (toRender.isEmpty()) {
             reviewPages = null
             return
         }
         if (reviewBusy) return
         reviewBusy = true
         lifecycleScope.launch {
-            val built = withContext(Dispatchers.IO) { renderPages(pages) }
+            val built = withContext(Dispatchers.IO) {
+                if (isCard) renderCard(toRender) else renderPages(toRender)
+            }
             reviewBusy = false
             if (built == null) {
                 errorText = "مقدرناش نجهّز الصور في ملف. جرّب تاني."
                 return@launch
             }
             reviewPages = null
+            cardFront = null
+            cardBack = null
+            cardPreview = false
             outcome = ScanOutcome(
                 file = built.first,
-                pageCount = pages.size,
-                isCard = false,
+                pageCount = toRender.size,
+                isCard = isCard,
                 pages = built.second
             )
+        }
+    }
+
+    /** Front and back composed onto one A4 page, plus the two page images for sharing. */
+    private fun renderCard(pages: List<PageEdit>): Pair<File, List<Uri>>? {
+        if (pages.isEmpty()) return null
+        return try {
+            val uris = ArrayList<Uri>()
+            pages.forEachIndexed { index, page ->
+                val bitmap = PageEditor.render(this, page) ?: return null
+                val jpeg = File(cacheDir, "page-${System.currentTimeMillis()}-card-$index.jpg")
+                if (!PageEditor.saveJpeg(bitmap, jpeg, quality.jpeg)) return null
+                uris.add(Uri.fromFile(jpeg))
+            }
+            val pdf = tempFile("card")
+            if (!CardPdf.build(this, uris, pdf)) return null
+            pdf to uris
+        } catch (t: Throwable) {
+            null
         }
     }
 

@@ -109,6 +109,11 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What ML Kit hands back when the scan flow finishes. */
 /** What the page leaves the app as: a PDF, the pages as pictures, or one long picture. */
@@ -131,6 +136,14 @@ fun ScannerApp(
     outcome: ScanOutcome?,
     errorText: String?,
     askForBack: Boolean,
+    cardAsk: Boolean,
+    cardPreview: Boolean,
+    cardFrontPage: PageEdit?,
+    cardBackPage: PageEdit?,
+    reviewDoneGate: () -> Boolean,
+    onCardBoth: () -> Unit,
+    onCardFrontOnly: () -> Unit,
+    onCardPreviewDone: () -> Unit,
     reviewPages: List<PageEdit>?,
     reviewBusy: Boolean,
     cameraOpen: Boolean,
@@ -353,7 +366,7 @@ fun ScannerApp(
                     onCancel = onReviewCancel,
                     onAddMore = onReviewAddMore,
                     onShootMore = onReviewShootMore,
-                    onDone = { showFormatChooser = true }
+                    onDone = { if (reviewDoneGate()) showFormatChooser = true }
                 )
             } else if (scan != null) {                ResultScreen(
                     outcome = scan,
@@ -507,6 +520,42 @@ fun ScannerApp(
         )
 
 
+    }
+
+    if (cardAsk) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("كفاية الوش بس، ولا الوش والضهر؟") },
+            text = {
+                Text(
+                    "لو الوش والضهر، هنصوّر الضهر بعد كده، وتعدّل حدوده وفلتره، وبعدها نشوف الصفحة النهائية قبل الحفظ.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onCardBoth() }) { Text("الوش والضهر") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onCardFrontOnly()
+                        showFormatChooser = true
+                    }
+                ) { Text("الوش بس") }
+            }
+        )
+    }
+
+    if (cardPreview) {
+        CardPreviewDialog(
+            front = cardFrontPage,
+            back = cardBackPage,
+            onDone = {
+                onCardPreviewDone()
+                showFormatChooser = true
+            },
+            onRetake = { onCardBoth() }
+        )
     }
 
     if (showFormatChooser) {
@@ -1578,4 +1627,68 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTabGlyph(kind: 
             drawPath(body, tint, style = stroke)
         }
     }
+}
+
+/** The finished card page, both sides on one sheet, shown before the output choice. */
+@Composable
+private fun CardPreviewDialog(
+    front: PageEdit?,
+    back: PageEdit?,
+    onDone: () -> Unit,
+    onRetake: () -> Unit
+) {
+    val context = LocalContext.current
+    val frontImage by produceState<ImageBitmap?>(null, front) {
+        value = withContext(Dispatchers.IO) {
+            front?.let { PageEditor.render(context, it)?.asImageBitmap() }
+        }
+    }
+    val backImage by produceState<ImageBitmap?>(null, back) {
+        value = withContext(Dispatchers.IO) {
+            back?.let { PageEditor.render(context, it)?.asImageBitmap() }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { },
+        title = { Text("الصفحة النهائية") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White)
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    listOf(frontImage to "الوش", backImage to "الضهر").forEach { (image, label) ->
+                        if (image != null) {
+                            Image(
+                                bitmap = image,
+                                contentDescription = label,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "الوش فوق والضهر تحت، على صفحة واحدة.",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDone() }) { Text("كمّل") }
+        },
+        dismissButton = {
+            TextButton(onClick = { onRetake() }) { Text("صوّر الضهر تاني") }
+        }
+    )
 }
