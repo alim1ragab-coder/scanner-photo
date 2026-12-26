@@ -99,8 +99,8 @@ class EdgeDetectorTest {
 
     @Test
     fun aCardAndAPageAreToldApartByWhichShapeTheyAreCloserTo() {
-        // 0.80 wide by 0.32 tall of a square frame: 85.6 : 54
-        val card = floatArrayOf(0.10f, 0.34f, 0.90f, 0.34f, 0.90f, 0.66f, 0.10f, 0.66f)
+        // 0.80 wide by 0.505 tall of a square frame: 85.6 : 54 (800 / 505 = 1.584)
+        val card = floatArrayOf(0.10f, 0.2475f, 0.90f, 0.2475f, 0.90f, 0.7525f, 0.10f, 0.7525f)
         assertTrue("a flat card must pass the card check", EdgeDetector.aspectMatches(card, 1000, 1000, 1.585f))
         assertTrue(
             "a card must read as a card, not a page",
