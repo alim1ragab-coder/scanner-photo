@@ -193,7 +193,10 @@ class MainActivity : ComponentActivity() {
                     onReviewDone = { finishReview(reviewPages ?: emptyList()) },
                     onFlashChange = { flash = it },
                     onCaptured = { uri -> handleCapture(uri) },
-                    onCameraClose = { cameraOpen = false },
+                    onCameraClose = {
+                        cameraOpen = false
+                        preset = ToolPreset.PLAIN
+                    },
                     onCameraError = { message ->
                         cameraOpen = false
                         errorText = message
@@ -226,8 +229,12 @@ class MainActivity : ComponentActivity() {
         when (target) {
             Target.SCAN -> {
                 val picture = if (preset.stamp) Stamper.stamp(applicationContext, uri) ?: uri else uri
-                reviewPages = listOf(PageEdit(picture, filter = preset.filter ?: PageFilter.PHOTO_SMART))
-                preset = ToolPreset.PLAIN
+                // Batch: the next page is ready straight away, and the count shows on the preview.
+                reviewPages = (reviewPages ?: emptyList()) + PageEdit(
+                    picture,
+                    filter = preset.filter ?: PageFilter.PHOTO_SMART
+                )
+                cameraOpen = true
                 target = Target.SCAN
             }
 

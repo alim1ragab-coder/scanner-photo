@@ -771,7 +771,17 @@ object PageEditor {
      */
     fun detectQuad(context: Context, uri: Uri, rotation: Int): FloatArray? {
         val small = load(context, uri, 360) ?: return null
-        val bitmap = rotate(small, rotation)
+        return detectQuadFromBitmap(rotate(small, rotation))
+    }
+
+    /** The same detection the crop screen trusts, for a live camera frame or any bitmap. */
+    fun detectQuadFromBitmap(bitmap: Bitmap): FloatArray? = try {
+        detectQuadBody(bitmap)
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun detectQuadBody(bitmap: Bitmap): FloatArray? {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 48 || h < 48) return null

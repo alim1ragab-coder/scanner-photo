@@ -341,7 +341,9 @@ fun ScannerApp(
                     onFlashChange = onFlashChange,
                     onCaptured = onCaptured,
                     onClose = onCameraClose,
-                    onError = onCameraError
+                    onError = onCameraError,
+                    pageCount = review?.size ?: 0,
+                    onFinish = onCameraClose
                 )
             } else if (review != null && review.isNotEmpty()) {
                 ReviewScreen(
@@ -412,6 +414,7 @@ fun ScannerApp(
                     },
                     onExport = { doc ->
                         val ok = Exporter.exportToDownloads(context, store.fileFor(doc.id), doc.name + ".pdf")
+                        if (ok) version++  // keep the list in step with what was just exported
                         notify(if (ok) "اتنسخ في التنزيلات" else "مقدرناش ننسخ في التنزيلات")
                     },
                     onRename = { doc -> renameTarget = doc },

@@ -162,6 +162,14 @@ fun ReviewScreen(
         }
     }
 
+    fun duplicatePage() {
+        val current = page ?: return
+        val next = pages.toMutableList()
+        next.add(safeIndex + 1, current.with())
+        onPagesChange(next)
+        index = safeIndex + 1
+    }
+
     fun fullCrop() {
         page?.let { replace(it.with(quad = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f))) }
         cropHint = null
@@ -379,6 +387,16 @@ fun ReviewScreen(
                 fontSize = 10.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
+            )
+            Text(
+                "تكرار",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { duplicatePage() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
             Text(
                 "إعادة ضبط",

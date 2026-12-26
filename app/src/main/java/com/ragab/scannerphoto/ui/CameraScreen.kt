@@ -3,6 +3,7 @@ package com.ragab.scannerphoto.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,7 +81,9 @@ fun CameraScreen(
     onFlashChange: (FlashMode) -> Unit,
     onCaptured: (Uri) -> Unit,
     onClose: () -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    pageCount: Int = 0,
+    onFinish: () -> Unit = onClose
 ) {
     val context = LocalContext.current
     var granted by remember {
@@ -90,6 +93,8 @@ fun CameraScreen(
         )
     }
     var capturing by remember { mutableStateOf(false) }
+    var liveQuad by remember { mutableStateOf<FloatArray?>(null) }
+    var liveBusy by remember { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
@@ -139,6 +144,59 @@ fun CameraScreen(
 
     LaunchedEffect(flash) { applyFlash(controller, flash) }
 
+    // Live edge detection: a few frames a second on a small copy. Any failure just leaves
+    // the plain preview with no quad, and the shutter never waits for it.
+    DisposableEffect(controller) {
+        var frames = 0
+        try {
+            controller.setImageAnalysisAnalyzer(
+                ContextCompat.getMainExecutor(context),
+                androidx.camera.core.ImageAnalysis.Analyzer { image ->
+                    frames++
+                    if (liveBusy || frames % 6 != 0) {
+                        image.close()
+                        return@Analyzer
+                    }
+                    liveBusy = true
+                    val bitmap = try {
+                        image.toBitmap()
+                    } catch (t: Throwable) {
+                        null
+                    } finally {
+                        image.close()
+                    }
+                    if (bitmap == null) {
+                        liveBusy = false
+                        return@Analyzer
+                    }
+                    Thread {
+                        val found = try {
+                            val width = 360
+                            val height = (width * bitmap.height.toFloat() / bitmap.width.toFloat())
+                                .toInt().coerceAtLeast(48)
+                            val small = Bitmap.createScaledBitmap(bitmap, width, height, true)
+                            PageEditor.detectQuadFromBitmap(small)
+                        } catch (t: Throwable) {
+                            null
+                        }
+                        bitmap.recycle()
+                        liveQuad = found
+                        liveBusy = false
+                    }.start()
+                }
+            )
+        } catch (t: Throwable) {
+            liveQuad = null
+        }
+        onDispose {
+            try {
+                controller.clearImageAnalysisAnalyzer()
+            } catch (t: Throwable) {
+                // nothing to clean up
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -150,6 +208,25 @@ fun CameraScreen(
             }
         )
 
+        val quad = liveQuad
+        if (quad != null) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(quad[0] * size.width, quad[1] * size.height)
+                    lineTo(quad[2] * size.width, quad[3] * size.height)
+                    lineTo(quad[4] * size.width, quad[5] * size.height)
+                    lineTo(quad[6] * size.width, quad[7] * size.height)
+                    close()
+                }
+                drawPath(path, Color(0xFF19C6A8).copy(alpha = 0.16f))
+                drawPath(
+                    path,
+                    Color(0xFF19C6A8),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)
+                )
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -158,6 +235,21 @@ fun CameraScreen(
                 Icon(Icons.Filled.Close, contentDescription = "إغلاق", tint = Color.White)
             }
             Spacer(Modifier.weight(1f))
+            if (pageCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF19C6A8),
+                    modifier = Modifier.clickable { onFinish() }.padding(end = 8.dp)
+                ) {
+                    Text(
+                        (if (pageCount == 1) "صفحة واحدة" else "$pageCount صفحات") + " · تم",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color.Black.copy(alpha = 0.45f),

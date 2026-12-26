@@ -21,28 +21,29 @@ object CardPdf {
         if (images.isEmpty()) return false
         val doc = PdfDocument()
         return try {
-            images.forEachIndexed { index, uri ->
-                val bitmap = decode(context, uri) ?: return@forEachIndexed
-                val page = doc.startPage(
-                    PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, index + 1).create()
-                )
-                val availableW = PAGE_W - MARGIN * 2
-                val availableH = PAGE_H - MARGIN * 2
-                val scale = minOf(availableW / bitmap.width.toFloat(), availableH / bitmap.height.toFloat())
+            // Both sides on one A4 page, front above back, the way an ID copy is filed.
+            val bitmaps = images.mapNotNull { decode(context, it) }
+            if (bitmaps.isEmpty()) return false
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())
+            val availableW = PAGE_W - MARGIN * 2
+            val slotH = (PAGE_H - MARGIN * 2 - MARGIN) / bitmaps.size.coerceAtLeast(1)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            var top = MARGIN
+            bitmaps.forEach { bitmap ->
+                val scale = minOf(availableW / bitmap.width.toFloat(), slotH / bitmap.height.toFloat())
                 val width = bitmap.width * scale
                 val height = bitmap.height * scale
                 val left = (PAGE_W - width) / 2f
-                val top = (PAGE_H - height) / 2f
-                val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                 page.canvas.drawBitmap(
                     bitmap,
                     null,
-                    RectF(left, top, left + width, top + height),
+                    RectF(left, top + (slotH - height) / 2f, left + width, top + (slotH - height) / 2f + height),
                     paint
                 )
-                doc.finishPage(page)
+                top += slotH + MARGIN
                 bitmap.recycle()
             }
+            doc.finishPage(page)
             outFile.outputStream().use { doc.writeTo(it) }
             outFile.exists() && outFile.length() > 0L
         } catch (t: Throwable) {
