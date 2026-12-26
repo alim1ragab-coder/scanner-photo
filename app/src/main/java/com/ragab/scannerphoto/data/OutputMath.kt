@@ -171,14 +171,15 @@ object OutputMath {
         heights: IntArray,
         pageW: Int = A4_W,
         pageH: Int = A4_H,
-        cardW: Float = CARD_W
+        cardW: Float = CARD_W,
+        margin: Float = MARGIN
     ): List<FloatArray> {
         if (widths.isEmpty() || widths.size != heights.size) return emptyList()
         if (widths.any { it <= 0 } || heights.any { it <= 0 }) return emptyList()
         val full = widths.mapIndexed { i, w -> cardW * heights[i].toFloat() / w.toFloat() }
         val total = full.sum()
         if (total <= 0f) return emptyList()
-        val room = pageH - MARGIN * 2
+        val room = pageH - margin * 2
         val scale = if (total > room) room / total else 1f
         val width = cardW * scale
         val left = (pageW - width) / 2f
@@ -188,6 +189,19 @@ object OutputMath {
             top += h * scale
             slot
         }
+    }
+
+    /**
+     * The page for a card pair: exactly the two sides, one above the other, nothing else. A card
+     * copy is the card, not an A4 sheet with a card floating in the middle of it, so the page is
+     * as wide as one card and as tall as the two stacked. A4 stays for documents.
+     */
+    fun cardPage(widths: IntArray, heights: IntArray, cardW: Float = CARD_W): Pair<Int, Int> {
+        if (widths.isEmpty() || widths.size != heights.size) return A4_W to A4_H
+        if (widths.any { it <= 0 } || heights.any { it <= 0 }) return A4_W to A4_H
+        val total = widths.mapIndexed { i, w -> cardW * heights[i].toFloat() / w.toFloat() }.sum()
+        if (total <= 0f) return A4_W to A4_H
+        return cardW.roundToInt().coerceAtLeast(1) to total.roundToInt().coerceAtLeast(1)
     }
 
     /** The rectangle an image takes inside [rect] keeping its own shape, centred in it. */

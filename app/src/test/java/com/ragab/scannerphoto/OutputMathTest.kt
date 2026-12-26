@@ -219,4 +219,21 @@ class OutputMathTest {
             0.01f
         )
     }
+
+    @Test
+    fun aCardPageIsExactlyTheTwoCards() {
+        val widths = intArrayOf(1200, 1600)
+        val heights = intArrayOf(900, 800)
+        val page = OutputMath.cardPage(widths, heights)
+        val slots = OutputMath.cardStack(widths, heights, page.first, page.second, margin = 0f)
+        assertEquals(2, slots.size)
+        assertEquals("starts at the left edge", 0f, slots[0][0], 1f)
+        assertEquals("starts at the top edge", 0f, slots[0][1], 1f)
+        assertEquals("the first side spans the page", page.first.toFloat(), slots[0][2], 1f)
+        assertEquals("the last side ends at the bottom edge", page.second.toFloat(), slots[1][3], 1f)
+        assertEquals("the two are flush", slots[0][3], slots[1][1], 0.01f)
+        assertEquals("no paper at the side", 0f, slots[1][0], 1f)
+        assertTrue("the page is one card wide", page.first <= 243) // CARD_W is 242.6pt
+        assertTrue("the page is the two cards tall", page.second > page.first)
+    }
 }

@@ -30,15 +30,15 @@ object CardPdf {
             // than the other is worse than useless.
             val bitmaps = images.mapNotNull { decode(context, it) }.map { upright(it) }
             if (bitmaps.isEmpty()) return false
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())
+            // The page is the card pair itself: as wide as one card, as tall as both, flush.
+            // No A4 sheet with a card floating in the middle of it.
+            val widths = IntArray(bitmaps.size) { bitmaps[it].width }
+            val heights = IntArray(bitmaps.size) { bitmaps[it].height }
+            val size = OutputMath.cardPage(widths, heights)
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(size.first, size.second, 1).create())
             page.canvas.drawColor(android.graphics.Color.WHITE)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            val slots = OutputMath.cardStack(
-                IntArray(bitmaps.size) { bitmaps[it].width },
-                IntArray(bitmaps.size) { bitmaps[it].height },
-                PAGE_W,
-                PAGE_H
-            )
+            val slots = OutputMath.cardStack(widths, heights, size.first, size.second, margin = 0f)
             bitmaps.forEachIndexed { index, bitmap ->
                 val slot = slots.getOrNull(index)
                 if (slot != null) {
