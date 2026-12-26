@@ -38,12 +38,15 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -69,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -91,9 +97,41 @@ fun ReviewScreen(
     val safeIndex = index.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     val page = pages.getOrNull(safeIndex)
 
-    val preview by produceState<ImageBitmap?>(null, page?.uri, page?.rotation, page?.filter) {
-        value = page?.let {
-            withContext(Dispatchers.IO) { PageEditor.previewBase(context, it)?.asImageBitmap() }
+    // The look itself is the slow part, so it is computed once and cached; the three manual
+    // controls are a lookup table plus a small sharpen, cheap enough to follow the sliders.
+    val base by produceState<android.graphics.Bitmap?>(null, page?.uri, page?.rotation, page?.filter) {
+        value = page?.let { withContext(Dispatchers.IO) { PageEditor.previewBase(context, it) } }
+    }
+    val preview by produceState<ImageBitmap?>(base, page?.brightness, page?.contrast, page?.sharpen) {
+        val bitmap = base
+        value = when {
+            bitmap == null -> null
+            page == null -> bitmap.asImageBitmap()
+            else -> withContext(Dispatchers.IO) {
+                PageEditor.adjust(bitmap, page.brightness, page.contrast, page.sharpen).asImageBitmap()
+            }
+        }
+    }
+    var adjustOpen by remember { mutableStateOf(false) }
+
+    // Ali expects the frame to land on the paper by itself; he only moves a corner if it is off.
+    val latestPages by rememberUpdatedState(pages)
+    val latestPagesChange by rememberUpdatedState(onPagesChange)
+    var detecting by remember { mutableStateOf(false) }
+    LaunchedEffect(page?.uri, page?.rotation) {
+        val current = page ?: return@LaunchedEffect
+        if (!current.hasInitialQuad()) return@LaunchedEffect
+        detecting = true
+        val detected = withContext(Dispatchers.IO) {
+            PageEditor.detectQuad(context, current.uri, current.rotation)
+        }
+        detecting = false
+        if (detected != null) {
+            latestPagesChange(
+                latestPages.map {
+                    if (it.uri == current.uri && it.hasInitialQuad()) it.with(quad = detected) else it
+                }
+            )
         }
     }
 
@@ -119,7 +157,8 @@ fun ReviewScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text("عدّل الصفحة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    if (pages.size == 1) "اسحب الأركان على حدود الورقة" else "صفحة ${safeIndex + 1} من ${pages.size} · اسحب الأركان على حدود الورقة",
+                    (if (pages.size == 1) "اسحب الأركان على حدود الورقة" else "صفحة ${safeIndex + 1} من ${pages.size} · اسحب الأركان على حدود الورقة") +
+                        (if (detecting) " · بندوّر على الحدود…" else ""),
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -143,39 +182,117 @@ fun ReviewScreen(
 
         CropCanvas(
             preview = preview,
-            quad = page?.quad ?: PageEdit.fullQuad(),
+            quad = page?.quad ?: PageEdit.initialQuad(),
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 14.dp),
             onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
         )
 
         Spacer(Modifier.height(10.dp))
 
+        val mode = page?.filter?.mode ?: PageMode.DOCUMENT
+
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("الفلتر", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(PageFilter.ordered) { _, item ->
-                    FilterChip(
-                        selected = page?.filter == item,
-                        onClick = { page?.let { replace(it.with(filter = item)) } },
-                        label = { Text(item.label, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                }
-            }
-            IconButton(onClick = { page?.let { replace(it.with(rotation = it.rotation + 1)) } }) {
+            ModePill(
+                label = "مستند",
+                selected = mode == PageMode.DOCUMENT,
+                onClick = { page?.let { p -> if (p.filter.mode != PageMode.DOCUMENT) replace(p.with(filter = PageFilter.firstOf(PageMode.DOCUMENT))) } }
+            )
+            Spacer(Modifier.width(6.dp))
+            ModePill(
+                label = "صورة",
+                selected = mode == PageMode.PHOTO,
+                onClick = { page?.let { p -> if (p.filter.mode != PageMode.PHOTO) replace(p.with(filter = PageFilter.firstOf(PageMode.PHOTO))) } }
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (mode == PageMode.PHOTO) "تحسين صورة عادية" else "تحسين مستند",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = { page?.let { replace(it.with(rotation = it.rotation + 1)) } },
+                modifier = Modifier.size(30.dp)
+            ) {
                 Icon(
                     Icons.Filled.Refresh,
                     contentDescription = "تدوير الصفحة",
+                    modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            itemsIndexed(PageFilter.ordered(mode)) { _, item ->
+                FilterChip(
+                    selected = page?.filter == item,
+                    onClick = { page?.let { replace(it.with(filter = item)) } },
+                    label = { Text(item.label, fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 0.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (adjustOpen) "تحكم يدوي ▲" else "تحكم يدوي ▼",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { adjustOpen = !adjustOpen }
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            )
+            Spacer(Modifier.weight(1f))
+            if (page != null && page.adjusted) {
+                Text(
+                    "صفّر",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            page.let { replace(it.with(brightness = 0f, contrast = 0f, sharpen = 0f)) }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        if (adjustOpen && page != null) {
+            AdjustSlider(
+                label = "الإضاءة",
+                value = page.brightness,
+                onChange = { v -> replace(page.with(brightness = v)) }
+            )
+            AdjustSlider(
+                label = "التباين",
+                value = page.contrast,
+                onChange = { v -> replace(page.with(contrast = v)) }
+            )
+            AdjustSlider(
+                label = "الحدة",
+                value = page.sharpen,
+                range = 0f..1f,
+                onChange = { v -> replace(page.with(sharpen = v)) }
+            )
         }
 
         Row(
@@ -195,7 +312,7 @@ fun ReviewScreen(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { page?.let { replace(it.with(quad = PageEdit.fullQuad())) } }
+                    .clickable { page?.let { replace(it.with(quad = PageEdit.initialQuad())) } }
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
@@ -314,6 +431,61 @@ fun ReviewScreen(
 }
 
 @Composable
+private fun ModePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun AdjustSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float> = -1f..1f,
+    onChange: (Float) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(46.dp)
+        )
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.weight(1f).height(26.dp)
+        )
+        Text(
+            when {
+                range.start == 0f -> "${(value * 100).roundToInt()}%"
+                value == 0f -> "٠"
+                value > 0f -> "+${(value * 100).roundToInt()}"
+                else -> "${(value * 100).roundToInt()}"
+            },
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(38.dp),
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
 private fun AddTile(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -371,6 +543,10 @@ private fun PageThumb(
 /**
  * The page with four draggable corners on it. The corners are what the export uses to
  * straighten the page; the picture itself is not re-rendered while you drag.
+ *
+ * The picture sits in its own clipped box, but the corner handles are drawn on a layer above
+ * that clip: a handle centred on the page edge is then never cut off by the rounded corner,
+ * which is what made the handles invisible before.
  */
 @Composable
 private fun CropCanvas(
@@ -379,77 +555,85 @@ private fun CropCanvas(
     modifier: Modifier = Modifier,
     onQuadChange: (FloatArray) -> Unit
 ) {
-    var boxSize by remember { mutableIntStateOf(0) }
-    var boxWidth by remember { mutableIntStateOf(0) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
-    val handle = with(density) { 30.dp.toPx() }
+    val handleRadius = with(density) { 10.dp.toPx() }
+    val touchRadius = with(density) { 34.dp.toPx() }
+    val ringWidth = with(density) { 2.5.dp.toPx() }
 
     val bitmapW = preview?.width ?: 1
     val bitmapH = preview?.height ?: 1
-    val scale = if (boxWidth == 0 || boxSize == 0) {
+    val scale = if (box.width == 0 || box.height == 0) {
         1f
     } else {
-        min(boxWidth.toFloat() / bitmapW, boxSize.toFloat() / bitmapH)
+        min(box.width.toFloat() / bitmapW, box.height.toFloat() / bitmapH)
     }
     val fitW = bitmapW * scale
     val fitH = bitmapH * scale
-    val left = (boxWidth - fitW) / 2f
-    val top = (boxSize - fitH) / 2f
+    val left = (box.width - fitW) / 2f
+    val top = (box.height - fitH) / 2f
 
     fun pointX(i: Int) = left + quad[i * 2] * fitW
     fun pointY(i: Int) = top + quad[i * 2 + 1] * fitH
 
-    Box(
-        modifier = modifier
-            .onSizeChanged {
-                boxWidth = it.width
-                boxSize = it.height
+    val latestQuad by rememberUpdatedState(quad)
+    val latestChange by rememberUpdatedState(onQuadChange)
+    var active by remember { mutableIntStateOf(-1) }
+
+    Box(modifier = modifier.onSizeChanged { box = it }) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF2C2426))
+        ) {
+            val image = preview
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    "بنقرا الصورة…",
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center)
+                )
             }
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF2C2426))
-    ) {
-        val image = preview
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize()
-            )
         }
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (image == null) return@Canvas
-            val color = Color(0xFFFFD9DB)
-            val dark = Color(0xFF9D1923)
-            for (i in 0 until 4) {
-                val a = Offset(pointX(i), pointY(i))
-                val b = Offset(pointX((i + 1) % 4), pointY((i + 1) % 4))
-                drawLine(dark, a, b, strokeWidth = 5f, cap = StrokeCap.Round)
-                drawLine(color, a, b, strokeWidth = 2.5f, cap = StrokeCap.Round)
-            }
-        }
-
-        for (i in 0 until 4) {
-            if (image == null) break
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (pointX(i) - handle / 2f).roundToInt(),
-                            (pointY(i) - handle / 2f).roundToInt()
-                        )
-                    }
-                    .size(30.dp)
-                    .pointerInput(fitW, fitH) {
-                        detectDragGestures { change, drag ->
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(fitW, fitH) {
+                    detectDragGestures(
+                        onDragStart = { start ->
+                            var best = -1
+                            var bestDistance = touchRadius
+                            for (i in 0 until 4) {
+                                val dx = start.x - pointX(i)
+                                val dy = start.y - pointY(i)
+                                val distance = hypot(dx, dy)
+                                if (distance <= bestDistance) {
+                                    bestDistance = distance
+                                    best = i
+                                }
+                            }
+                            active = best
+                        },
+                        onDragEnd = { active = -1 },
+                        onDragCancel = { active = -1 },
+                        onDrag = { change, _ ->
                             change.consume()
-                            if (fitW <= 0f || fitH <= 0f) return@detectDragGestures
-                            val next = quad.copyOf()
-                            val dx = drag.x / fitW
-                            val dy = drag.y / fitH
-                            var nx = (next[i * 2] + dx).coerceIn(0f, 1f)
-                            var ny = (next[i * 2 + 1] + dy).coerceIn(0f, 1f)
+                            val i = active
+                            if (i < 0 || fitW <= 0f || fitH <= 0f) return@detectDragGestures
+                            val next = latestQuad.copyOf()
+                            var nx = ((change.position.x - left) / fitW).coerceIn(0f, 1f)
+                            var ny = ((change.position.y - top) / fitH).coerceIn(0f, 1f)
                             when (i) {
                                 0 -> {
                                     nx = nx.coerceAtMost(next[2] - 0.05f).coerceAtLeast(0f)
@@ -470,29 +654,41 @@ private fun CropCanvas(
                             }
                             next[i * 2] = nx
                             next[i * 2 + 1] = ny
-                            onQuadChange(next)
+                            latestChange(next)
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(2.dp, Color(0xFF9D1923), CircleShape)
+                    )
+                }
+        ) {
+            if (preview == null || fitW <= 0f || fitH <= 0f) return@Canvas
+
+            val edge = Path().apply {
+                moveTo(pointX(0), pointY(0))
+                lineTo(pointX(1), pointY(1))
+                lineTo(pointX(2), pointY(2))
+                lineTo(pointX(3), pointY(3))
+                close()
+            }
+            drawPath(edge, Color(0x1A9D1923))
+
+            for (i in 0 until 4) {
+                val a = Offset(pointX(i), pointY(i))
+                val b = Offset(pointX((i + 1) % 4), pointY((i + 1) % 4))
+                drawLine(Color(0xFF9D1923), a, b, strokeWidth = 5f, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFD9DB), a, b, strokeWidth = 2.5f, cap = StrokeCap.Round)
+            }
+
+            for (i in 0 until 4) {
+                val center = Offset(pointX(i), pointY(i))
+                val radius = if (i == active) handleRadius * 1.25f else handleRadius
+                drawCircle(Color.Black.copy(alpha = 0.22f), radius + 2.5f, center + Offset(0f, 1.5f))
+                drawCircle(Color.White, radius, center)
+                drawCircle(
+                    Color(0xFF9D1923),
+                    radius,
+                    center,
+                    style = Stroke(width = ringWidth)
                 )
             }
-        }
-
-        if (preview == null) {
-            Text(
-                "بنقرا الصورة…",
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center)
-            )
         }
     }
 }
