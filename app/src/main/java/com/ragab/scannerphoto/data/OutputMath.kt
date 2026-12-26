@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** The arithmetic behind the output choices, kept pure so a JVM test can check it. */
@@ -66,18 +67,21 @@ object OutputMath {
 
     /**
      * Lays out the long image: every page scaled to the widest one and stacked, then the whole
-     * strip scaled down if it would not fit in [maxWidth] x [maxHeight]. That cap is what keeps
-     * a twenty-page strip inside the memory a phone actually has.
+     * strip scaled down until it fits both [maxWidth] and a budget of [maxPixels]. The budget is
+     * the real limit, because memory goes with width times height, not with either one alone:
+     * 1400 x 16000 looks harmless and is 90 MB, which is why the height is derived from the
+     * budget instead of being a number of its own. At 4 bytes a pixel, 12 million pixels is 48 MB.
      */
     fun longLayout(
         widths: IntArray,
         heights: IntArray,
         gap: Int = 12,
         maxWidth: Int = 1400,
-        maxHeight: Int = 16000
+        maxPixels: Int = 12_000_000
     ): LongLayout? {
         if (widths.isEmpty() || widths.size != heights.size) return null
         if (widths.any { it <= 0 } || heights.any { it <= 0 }) return null
+        if (maxPixels <= 0) return null
         val widest = widths.maxOrNull() ?: return null
         val full = IntArray(widths.size) { i ->
             max(
@@ -89,13 +93,22 @@ object OutputMath {
         val total = full.sum() + gap * (full.size - 1)
         if (total <= 0) return null
         val widthFit = if (widest > maxWidth) maxWidth.toFloat() / widest else 1f
-        val heightFit = if (total > maxHeight) maxHeight.toFloat() / total else 1f
-        val shrink = minOf(widthFit, heightFit)
+        // Area shrinks with the square of the scale, so the pixel budget gives its own scale.
+        val pixelFit = kotlin.math.sqrt(maxPixels.toDouble() / (widest.toDouble() * total)).toFloat()
+        val shrink = minOf(widthFit, pixelFit)
+        val outW = max(1, (widest * shrink).roundToInt())
+        // Whatever the rounding did to the width, the height can only use what is left.
+        val outH = min(
+            max(1, (total * shrink).roundToInt()),
+            max(1, maxPixels / outW)
+        )
+        // Rows follow the height that was actually allowed, so the strip never draws past its end.
+        val rowScale = outH.toFloat() / total
         return LongLayout(
-            width = max(1, (widest * shrink).roundToInt()),
-            height = max(1, (total * shrink).roundToInt()),
-            gap = max(1, (gap * shrink).roundToInt()),
-            rows = IntArray(full.size) { max(1, (full[it] * shrink).roundToInt()) }
+            width = outW,
+            height = outH,
+            gap = max(1, (gap * rowScale).roundToInt()),
+            rows = IntArray(full.size) { max(1, (full[it] * rowScale).roundToInt()) }
         )
     }
 

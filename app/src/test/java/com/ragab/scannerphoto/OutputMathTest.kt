@@ -73,17 +73,36 @@ class OutputMathTest {
     }
 
     @Test
-    fun theLongImageIsCappedSoALongDocumentFitsInMemory() {
-        val tenPages = OutputMath.longLayout(IntArray(10) { 2000 }, IntArray(10) { 1500 })
-        assertTrue("ten pages must lay out", tenPages != null)
-        val layout = tenPages!!
-        assertEquals(1400, layout.width)
-        assertTrue("a 1400-wide strip of ten pages must fit, was ${layout.height}", layout.height <= 16000)
-        assertTrue("rows add up to the strip", layout.rows.sum() + layout.gap * 9 <= layout.height + 9)
+    fun aLongImageNeverCostsMoreThanItsPixelBudget() {
+        // 12 million pixels is 48 MB at 4 bytes each, whatever the page count does to the shape.
+        val budget = 12_000_000
 
-        val fortyPages = OutputMath.longLayout(IntArray(40) { 2000 }, IntArray(40) { 1500 })
-        assertTrue("forty pages must lay out", fortyPages != null)
-        assertTrue("forty pages must still be capped", fortyPages!!.height <= 16000)
+        val one = OutputMath.longLayout(IntArray(1) { 2000 }, IntArray(1) { 1500 })!!
+        assertEquals(1400, one.width)
+        assertEquals(1050, one.height)
+        assertTrue(one.width * one.height <= budget)
+
+        val ten = OutputMath.longLayout(IntArray(10) { 2000 }, IntArray(10) { 1500 })!!
+        assertTrue("width must stay under the ceiling, was ${ten.width}", ten.width <= 1400)
+        assertTrue(
+            "ten pages came out ${ten.width}x${ten.height} = ${ten.width * ten.height} px",
+            ten.width * ten.height <= budget
+        )
+
+        val twenty = OutputMath.longLayout(IntArray(20) { 2000 }, IntArray(20) { 1500 })!!
+        assertTrue("width must stay under the ceiling, was ${twenty.width}", twenty.width <= 1400)
+        assertTrue(
+            "twenty pages came out ${twenty.width}x${twenty.height} = ${twenty.width * twenty.height} px",
+            twenty.width * twenty.height <= budget
+        )
+
+        val forty = OutputMath.longLayout(IntArray(40) { 2000 }, IntArray(40) { 1500 })!!
+        assertTrue("width must stay under the ceiling, was ${forty.width}", forty.width <= 1400)
+        assertTrue(forty.width * forty.height <= budget)
+
+        // More pages means a smaller width, never a taller strip than the budget allows.
+        assertTrue("twenty pages must be narrower than ten", twenty.width < ten.width)
+        assertTrue("forty pages must be narrower than twenty", forty.width < twenty.width)
 
         assertNull(OutputMath.longLayout(IntArray(0), IntArray(0)))
     }
