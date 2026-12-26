@@ -91,6 +91,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 
 /**
  * The review step for imported photos: see the page, drag the four corners onto the paper,
@@ -232,12 +235,14 @@ fun ReviewScreen(
 
             Spacer(Modifier.height(6.dp))
 
+            ForceLtr {
             CropCanvas(
                 preview = preview,
                 quad = page?.quad ?: PageEdit.initialQuad(),
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
                 onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
             )
+            }
 
             Spacer(Modifier.height(10.dp))
 
@@ -919,4 +924,10 @@ private fun CropBarItem(glyph: String, label: String, onClick: () -> Unit) {
         Text(glyph, fontSize = 17.sp, color = Color.White)
         Text(label, fontSize = 10.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
     }
+}
+
+/** Pins a spatial surface to LTR so the pointer space and the drawing space agree. */
+@Composable
+private fun ForceLtr(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { content() }
 }

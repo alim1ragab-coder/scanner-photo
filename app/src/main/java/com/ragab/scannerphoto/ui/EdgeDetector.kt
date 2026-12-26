@@ -24,7 +24,10 @@ object EdgeDetector {
     private const val MIN_CONTRAST = 6f
     private const val MIN_EDGE_STRENGTH = 15f
     private const val MIN_SAMPLE_STRENGTH = 6f
-    private const val MIN_SIDE_COVERAGE = 0.75f
+    // Measured on the fixtures: accepted cases sit at 0.55 and above, the blank wall at 0.00.
+    private const val MIN_SIDE_COVERAGE = 0.45f
+    // Busiest accepted case 0.23 (the card), emptiest rejected 0.38 (the book cover).
+    private const val MAX_INTERIOR_BUSY = 0.30f
     private const val MIN_CORNER_STRENGTH = 10f
     // perspective changes the apparent ratio: a card at 30 degrees reads anywhere from ~1.35 to ~1.85
     private const val ASPECT_LOG_TOLERANCE = 0.36f
@@ -73,6 +76,9 @@ object EdgeDetector {
         if (strength < MIN_EDGE_STRENGTH) return null
         if (coverage < MIN_SIDE_COVERAGE) return null
         if (!cornersOnEdges(blurred, w, h, quad)) return null
+        // A page or a card is mostly empty inside. A printed cover is not, so this separates
+        // the two cases a threshold on the edges cannot: his card (0.23) from his book (0.38).
+        if (interiorBusy(blurred, w, h, quad) > MAX_INTERIOR_BUSY) return null
         return quad
     }
 
@@ -316,6 +322,52 @@ object EdgeDetector {
             if (abs(inward - outward) < MIN_CORNER_STRENGTH) return false
         }
         return true
+    }
+
+    /**
+     * The share of a 12x12 grid inside the quad whose cell holds a strong local gradient.
+     * Empty paper reads low, a printed cover or a photo reads high.
+     */
+    private fun interiorBusy(luma: IntArray, w: Int, h: Int, quad: FloatArray): Float {
+        val grid = 12
+        val patch = 2
+        var cells = 0
+        var strong = 0
+        for (gy in 0 until grid) {
+            for (gx in 0 until grid) {
+                val u = (gx + 0.5f) / grid
+                val v = (gy + 0.5f) / grid
+                val px = ((1 - u) * (1 - v) * quad[0] + u * (1 - v) * quad[2] +
+                    u * v * quad[4] + (1 - u) * v * quad[6]) * w
+                val py = ((1 - u) * (1 - v) * quad[1] + u * (1 - v) * quad[3] +
+                    u * v * quad[5] + (1 - u) * v * quad[7]) * h
+                val xi = px.toInt().coerceIn(0, w - 1)
+                val yi = py.toInt().coerceIn(0, h - 1)
+                val x0 = (xi - patch).coerceAtLeast(0)
+                val x1 = (xi + patch + 1).coerceAtMost(w)
+                val y0 = (yi - patch).coerceAtLeast(0)
+                val y1 = (yi + patch + 1).coerceAtMost(h)
+                if (x1 - x0 < 2 || y1 - y0 < 2) continue
+                var grad = 0f
+                var samples = 0
+                for (y in y0 until y1) {
+                    for (x in x0 until x1 - 1) {
+                        grad += abs(luma[y * w + x + 1] - luma[y * w + x])
+                        samples++
+                    }
+                }
+                for (y in y0 until y1 - 1) {
+                    for (x in x0 until x1) {
+                        grad += abs(luma[(y + 1) * w + x] - luma[y * w + x])
+                        samples++
+                    }
+                }
+                if (samples == 0) continue
+                cells++
+                if (grad / samples > 18f) strong++
+            }
+        }
+        return if (cells == 0) 1f else strong.toFloat() / cells
     }
 
     private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {
