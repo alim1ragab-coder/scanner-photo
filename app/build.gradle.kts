@@ -94,3 +94,7 @@ dependencies {
     implementation("com.google.guava:guava:32.1.3-android")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+// The unit tests gate the build: a failing detector or output-maths test stops the APK.
+tasks.matching { it.name == "assembleDebug" || it.name == "bundleRelease" }.configureEach {
+    dependsOn("testDebugUnitTest")
+}
