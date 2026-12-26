@@ -13,43 +13,71 @@ import java.io.File
 /** Saving, sharing and opening the PDFs. No storage permission is ever requested. */
 object Exporter {
 
-    private const val FOLDER = "Scan Photo Lite"
+    /**
+     * The app's own folder, so nothing is ever loose among other downloads.
+     * PDFs land in Download/Scan Photo Lite, pictures in Pictures/Scan Photo Lite
+     * (that is the one the gallery indexes). Both are visible in any file manager.
+     */
+    const val FOLDER = "Scan Photo Lite"
 
-    /** Copies [source] into the phone's Downloads folder under a readable name. */
-    fun exportToDownloads(context: Context, source: File, displayName: String): Boolean {
-        if (!source.exists()) return false
-        val safeName = sanitize(displayName)
+    fun exportToDownloads(context: Context, source: File, displayName: String): Boolean =
+        exportFile(context, source, displayName, "application/pdf", pictures = false) != null
+
+    fun exportImage(context: Context, source: File, displayName: String): String? =
+        exportFile(context, source, displayName, "image/jpeg", pictures = true)
+
+    /** Copies [source] into the app's folder and returns the folder shown to the user, or null. */
+    fun exportFile(
+        context: Context,
+        source: File,
+        displayName: String,
+        mime: String,
+        pictures: Boolean
+    ): String? {
+        if (!source.exists()) return null
+        val safeName = sanitizeWith(displayName, if (mime == "application/pdf") ".pdf" else ".jpg")
+        val root = if (pictures) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS
+        val relative = "$root/$FOLDER"
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
+                val collection = if (pictures) {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                }
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+                val uri = resolver.insert(collection, values) ?: return null
                 val wrote = resolver.openOutputStream(uri)?.use { out ->
                     source.inputStream().use { it.copyTo(out) }
                     true
                 } ?: false
                 if (!wrote) {
                     resolver.delete(uri, null, null)
-                    return false
+                    return null
                 }
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                true
+                relative
             } else {
-                val base = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+                val base = if (pictures) {
+                    context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                } else {
+                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                } ?: context.filesDir
                 val dir = File(base, FOLDER)
                 if (!dir.exists()) dir.mkdirs()
                 source.copyTo(File(dir, safeName), overwrite = true)
-                true
+                relative
             }
         } catch (t: Throwable) {
-            false
+            null
         }
     }
 
@@ -119,11 +147,17 @@ object Exporter {
     }
 
     /** A file name that is safe on every phone, always ending in .pdf. */
-    fun sanitize(name: String): String {
+    fun sanitize(name: String): String = sanitizeWith(name, ".pdf")
+
+    /** A file name that is safe on every phone, with the extension this output needs. */
+    fun sanitizeWith(name: String, extension: String): String {
         val trimmed = name.trim().ifEmpty { "مستند" }
         val cleaned = trimmed.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "-").trim()
-        val base = cleaned.ifEmpty { "مستند" }
-        return if (base.endsWith(".pdf", ignoreCase = true)) base else "$base.pdf"
+        var base = cleaned.ifEmpty { "مستند" }
+        for (ext in listOf(".pdf", ".jpg", ".jpeg", ".png")) {
+            if (base.endsWith(ext, ignoreCase = true)) base = base.dropLast(ext.length)
+        }
+        return base + extension
     }
 
     fun stripPdf(name: String): String =
