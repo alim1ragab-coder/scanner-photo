@@ -1,10 +1,8 @@
 package com.ragab.scannerphoto
 
 import com.ragab.scannerphoto.ui.EdgeDetector
-import java.awt.image.BufferedImage
-import java.io.File
-import javax.imageio.ImageIO
-import kotlin.math.abs
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -19,12 +17,21 @@ class EdgeDetectorTest {
 
     private class Picture(val width: Int, val height: Int, val argb: IntArray)
 
+    /**
+     * Reads a raw dump written by tools/make_test_fixtures.py: width and height as
+     * little-endian ints, then the ARGB pixels. Android unit tests have no AWT or ImageIO,
+     * so the PNGs are the readable source and the dumps are what the test actually reads.
+     */
     private fun load(name: String): Picture {
-        val url = javaClass.classLoader!!.getResource(name) ?: error("missing test image $name")
-        val image: BufferedImage = ImageIO.read(File(url.toURI()))
-        val pixels = IntArray(image.width * image.height)
-        image.getRGB(0, 0, image.width, image.height, pixels, 0, image.width)
-        return Picture(image.width, image.height, pixels)
+        val stream = javaClass.classLoader!!.getResourceAsStream(name)
+            ?: error("missing test fixture $name - run tools/make_test_fixtures.py")
+        val bytes = stream.use { it.readBytes() }
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val width = buffer.int
+        val height = buffer.int
+        val pixels = IntArray(width * height)
+        for (i in pixels.indices) pixels[i] = buffer.int
+        return Picture(width, height, pixels)
     }
 
     private fun cornerDistance(quad: FloatArray, expected: FloatArray): Float {
@@ -39,7 +46,7 @@ class EdgeDetectorTest {
 
     @Test
     fun sheetOnADarkDeskIsFoundWhereItReallyIs() {
-        val picture = load("page_dark_desk.png")
+        val picture = load("page_dark_desk.bin")
         val quad = EdgeDetector.detect(picture.argb, picture.width, picture.height)
         assertNotNull("a white sheet on a dark desk must be found", quad)
         // the sheet was drawn with exactly these corners
@@ -58,7 +65,7 @@ class EdgeDetectorTest {
 
     @Test
     fun cardOnFabricWithAShadowIsFound() {
-        val picture = load("card_fabric.png")
+        val picture = load("card_fabric.bin")
         val quad = EdgeDetector.detect(picture.argb, picture.width, picture.height, 1.585f)
         assertNotNull("the card must be found, not declined", quad)
         assertTrue("the card fills most of the frame", EdgeDetector.polygonArea(quad!!) >= 0.20f)
@@ -72,7 +79,7 @@ class EdgeDetectorTest {
 
     @Test
     fun pageOnAFabricChairIsFound() {
-        val picture = load("page_aramex.png")
+        val picture = load("page_aramex.bin")
         val quad = EdgeDetector.detect(picture.argb, picture.width, picture.height)
         assertNotNull("the page must be found", quad)
         assertTrue("the page fills most of the frame", EdgeDetector.polygonArea(quad!!) >= 0.35f)
@@ -82,7 +89,7 @@ class EdgeDetectorTest {
 
     @Test
     fun aBlankWallIsDeclinedRatherThanGuessed() {
-        val picture = load("blank_wall.png")
+        val picture = load("blank_wall.bin")
         assertNull(
             "with nothing in the frame the detector must decline, so the quad stays full frame",
             EdgeDetector.detect(picture.argb, picture.width, picture.height)
