@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import com.ragab.scannerphoto.data.PageOrder
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,6 +191,13 @@ fun ReviewScreen(
         onPagesChange(pages.toMutableList().also { it[safeIndex] = next })
     }
 
+    /** Moves a page to another slot. The list order is the export order, so this is the document. */
+    fun movePage(from: Int, to: Int) {
+        if (from == to || from !in pages.indices || to !in pages.indices) return
+        onPagesChange(PageOrder.moved(pages.size, from, to).map { pages[it] })
+        index = to
+    }
+
     val scope = rememberCoroutineScope()
     var cropHint by remember { mutableStateOf<String?>(null) }
 
@@ -253,6 +262,14 @@ fun ReviewScreen(
                 onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
             )
             }
+
+            PageStrip(
+                pages = pages,
+                index = safeIndex,
+                onSelect = { index = it },
+                onMove = { from, to -> movePage(from, to) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
 
             Spacer(Modifier.height(10.dp))
 
@@ -624,6 +641,95 @@ private fun AddTile(label: String, enabled: Boolean, onClick: () -> Unit, conten
             content()
             Spacer(Modifier.height(2.dp))
             Text(label, fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private val THUMB_W = 54.dp
+private val THUMB_GAP = 8.dp
+
+/**
+ * The page strip: every page of the document in the order it will be exported. Tap a page to
+ * work on it; hold a page and slide it to put it somewhere else. The number at the end is how
+ * many pages there are, and it follows the app's direction, so in Arabic page one sits on the
+ * right exactly like the «السابقة» arrow above it.
+ */
+@Composable
+private fun PageStrip(
+    pages: List<PageEdit>,
+    index: Int,
+    onSelect: (Int) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val slotWidth = with(density) { (THUMB_W + THUMB_GAP).toPx() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var dragging by remember { mutableIntStateOf(-1) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    val count = pages.size
+    val state = rememberLazyListState()
+
+    // Keep the page being edited in view when the arrows in the header change it.
+    LaunchedEffect(index, count) {
+        if (index in 0 until count) state.animateScrollToItem(index)
+    }
+
+    LazyRow(
+        modifier = modifier,
+        state = state,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(THUMB_GAP),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        itemsIndexed(pages, key = { _, page -> page.id }) { i, page ->
+            val lifted = i == dragging
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(if (lifted) offsetX.roundToInt() else 0, 0) }
+                    .pointerInput(page.id, count) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragging = i
+                                offsetX = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                offsetX += dragAmount.x
+                            },
+                            onDragEnd = {
+                                val from = dragging
+                                val steps = (offsetX / slotWidth).roundToInt() * (if (rtl) -1 else 1)
+                                dragging = -1
+                                offsetX = 0f
+                                if (from >= 0) {
+                                    val to = (from + steps).coerceIn(0, (count - 1).coerceAtLeast(0))
+                                    if (to != from) onMove(from, to)
+                                }
+                            },
+                            onDragCancel = {
+                                dragging = -1
+                                offsetX = 0f
+                            }
+                        )
+                    }
+            ) {
+                PageThumb(page = page, selected = i == index, onClick = { onSelect(i) })
+            }
+        }
+        item {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.White.copy(alpha = 0.10f)
+            ) {
+                Text(
+                    "$count",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
     }
 }
