@@ -32,14 +32,41 @@ object EdgeDetector {
     // perspective changes the apparent ratio: a card at 30 degrees reads anywhere from ~1.35 to ~1.85
     private const val ASPECT_LOG_TOLERANCE = 0.36f
 
+    /** Everything the detector measured, and the first gate that refused the candidate. */
+    data class Analysis(
+        val quad: FloatArray?,
+        val spread: Float,
+        val blobFraction: Float,
+        val area: Float,
+        val convex: Boolean,
+        val anglesSane: Boolean,
+        val edgeMean: Float,
+        val coverage: Float,
+        val cornersOnEdges: Boolean,
+        val interiorBusy: Float,
+        val rejectedBy: String?
+    ) {
+        fun line(name: String): String = "%-18s spread=%6.1f blob=%.2f area=%.3f convex=%s angles=%s edge=%6.1f cov=%.2f corners=%s busy=%.2f -> %s"
+            .format(name, spread, blobFraction, area, convex, anglesSane, edgeMean, coverage,
+                cornersOnEdges, interiorBusy, rejectedBy ?: "ACCEPTED")
+    }
+
+    fun detect(argb: IntArray, width: Int, height: Int, targetAspect: Float = 0f): FloatArray? =
+        analyse(argb, width, height, targetAspect).quad
+
     /** [targetAspect] is width/height the tool expects; pass 0 for "any sane shape". */
-    fun detect(argb: IntArray, width: Int, height: Int, targetAspect: Float = 0f): FloatArray? {
-        if (width < 48 || height < 48 || argb.size < width * height) return null
+    fun analyse(argb: IntArray, width: Int, height: Int, targetAspect: Float = 0f): Analysis {
+        fun refuse(why: String, spread: Float = 0f, blobFraction: Float = 0f, area: Float = 0f,
+                   convex: Boolean = false, angles: Boolean = false, edgeMean: Float = 0f,
+                   coverage: Float = 0f, corners: Boolean = false, busy: Float = 0f) =
+            Analysis(null, spread, blobFraction, area, convex, angles, edgeMean, coverage, corners, busy, why)
+
+        if (width < 48 || height < 48 || argb.size < width * height) return refuse("too-small")
 
         val step = max(1, max(width, height) / MAX_SIDE)
         val w = width / step
         val h = height / step
-        if (w < 48 || h < 48) return null
+        if (w < 48 || h < 48) return refuse("too-small-after-step")
 
         val luma = IntArray(w * h)
         for (y in 0 until h) {
@@ -55,31 +82,40 @@ object EdgeDetector {
         }
 
         val blurred = boxBlur(luma, w, h)
-        // A nearly uniform frame has nothing to find: Otsu would split noise and call it a page.
-        if (spread(blurred) < MIN_CONTRAST) return null
+        val spread = spread(blurred)
+        if (spread < MIN_CONTRAST) return refuse("uniform-frame", spread = spread)
+
         val threshold = otsu(blurred)
         val mask = BooleanArray(w * h) { blurred[it] > threshold }
+        val blob = largestBlob(mask, w, h) ?: return refuse("no-blob", spread = spread)
+        val blobFraction = blob.count.toFloat() / (w * h)
+        if (blob.count < (w * h * MIN_AREA_FRACTION).toInt()) {
+            return refuse("blob-too-small", spread, blobFraction)
+        }
 
-        val blob = largestBlob(mask, w, h) ?: return null
-        if (blob.count < (w * h * MIN_AREA_FRACTION).toInt()) return null
-
-        val quad = cornersOf(blob, w, h) ?: return null
-        if (!isConvex(quad)) return null
+        val quad = cornersOf(blob, w, h)
+            ?: return refuse("no-corners", spread, blobFraction)
         val area = polygonArea(quad)
-        if (area < MIN_AREA_FRACTION || area > MAX_AREA_FRACTION) return null
-        if (!anglesSane(quad)) return null
-        if (targetAspect > 0f && !aspectMatches(quad, w, h, targetAspect)) return null
-        // The candidate must have a real edge along the whole of every side, and its corners
-        // must sit on real brightness changes. A book cover on a desk passes the loose test and
-        // fails this one, which is exactly what we want: no confident wrong quad.
-        val (strength, coverage) = boundaryProfile(blurred, w, h, quad)
-        if (strength < MIN_EDGE_STRENGTH) return null
-        if (coverage < MIN_SIDE_COVERAGE) return null
-        if (!cornersOnEdges(blurred, w, h, quad)) return null
-        // A page or a card is mostly empty inside. A printed cover is not, so this separates
-        // the two cases a threshold on the edges cannot: his card (0.23) from his book (0.38).
-        if (interiorBusy(blurred, w, h, quad) > MAX_INTERIOR_BUSY) return null
-        return quad
+        val convex = isConvex(quad)
+        val angles = anglesSane(quad)
+        val (edgeMean, coverage) = boundaryProfile(blurred, w, h, quad)
+        val cornersOk = cornersOnEdges(blurred, w, h, quad)
+        val busy = interiorBusy(blurred, w, h, quad)
+
+        fun report(why: String?) = Analysis(
+            if (why == null) quad else null, spread, blobFraction, area, convex, angles,
+            edgeMean, coverage, cornersOk, busy, why
+        )
+
+        if (area < MIN_AREA_FRACTION || area > MAX_AREA_FRACTION) return report("area")
+        if (!convex) return report("not-convex")
+        if (!angles) return report("angles")
+        if (targetAspect > 0f && !aspectMatches(quad, w, h, targetAspect)) return report("aspect")
+        if (edgeMean < MIN_EDGE_STRENGTH) return report("edge-mean")
+        if (coverage < MIN_SIDE_COVERAGE) return report("edge-coverage")
+        if (!cornersOk) return report("corners")
+        if (busy > MAX_INTERIOR_BUSY) return report("interior-busy")
+        return report(null)
     }
 
     private class Blob(val count: Int, val pixels: IntArray)
@@ -348,23 +384,28 @@ object EdgeDetector {
                 val y0 = (yi - patch).coerceAtLeast(0)
                 val y1 = (yi + patch + 1).coerceAtMost(h)
                 if (x1 - x0 < 2 || y1 - y0 < 2) continue
-                var grad = 0f
-                var samples = 0
+                var horizontal = 0f
+                var horizontalCount = 0
                 for (y in y0 until y1) {
                     for (x in x0 until x1 - 1) {
-                        grad += abs(luma[y * w + x + 1] - luma[y * w + x])
-                        samples++
+                        horizontal += abs(luma[y * w + x + 1] - luma[y * w + x])
+                        horizontalCount++
                     }
                 }
+                var vertical = 0f
+                var verticalCount = 0
                 for (y in y0 until y1 - 1) {
                     for (x in x0 until x1) {
-                        grad += abs(luma[(y + 1) * w + x] - luma[y * w + x])
-                        samples++
+                        vertical += abs(luma[(y + 1) * w + x] - luma[y * w + x])
+                        verticalCount++
                     }
                 }
-                if (samples == 0) continue
+                if (horizontalCount == 0 || verticalCount == 0) continue
+                // mean horizontal step plus mean vertical step, the same measure the
+                // calibration port used, so the two tables can be compared line by line
+                val grad = horizontal / horizontalCount + vertical / verticalCount
                 cells++
-                if (grad / samples > 18f) strong++
+                if (grad > 18f) strong++
             }
         }
         return if (cells == 0) 1f else strong.toFloat() / cells
