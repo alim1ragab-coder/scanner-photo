@@ -150,3 +150,12 @@ the photo, adjust the crop, choose the filter, then export.
   unpacks + commits source) -> edit bootstrap.yml once more -> that commit triggers build on the new source.
 - Splash preview: /workspace/mockups/splash_gif.py -> /downloads/splash-preview.gif (300x620, 34 frames, 283KB).
 - Icon source: /workspace/mockups/icon_lens.py (SVG), assets via make_assets.py, sheet via final_icon_sheet.py.
+
+## 2026-12-26 01:46 — build 38: settings, search, reorder, AdMob/UMP, privacy, AAB
+- Fixed two build errors: Ads.kt used ConsentForm.loadAndShow... (wrong for UMP 3.2.0) -> UserMessagingPlatform.loadAndShowConsentFormIfRequired;
+  CameraControl.enableTorch returns ListenableFuture, AdMob pulls an empty listenablefuture placeholder -> added com.google.guava:guava:32.1.3-android.
+- Release lint (lintVitalRelease) failed with InvalidFragmentVersionForActivityResult -> added androidx.fragment:fragment:1.8.5.
+- Shipped: /downloads/ScanPhoto-1.0.38.apk (signed, upload key), AAB at releases/download/aab/app-release.aab.
+- CI loop gotchas confirmed again: the tarball upload commit sometimes does not land (checked commits atom after each upload);
+  bootstrap pushes do not trigger build.yml, so a separate hand-made commit is needed to build the seeded tree;
+  aab.yml triggers only on changes to .github/workflows/aab.yml, so editing that file is how to republish the AAB.

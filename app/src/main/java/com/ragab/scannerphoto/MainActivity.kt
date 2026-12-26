@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.ragab.scannerphoto.data.PdfImport
 import com.ragab.scannerphoto.data.ScanStore
 import com.ragab.scannerphoto.ui.AppTheme
 import com.ragab.scannerphoto.ui.FlashMode
@@ -73,15 +74,24 @@ class MainActivity : ComponentActivity() {
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (t: Throwable) {
-            // some providers do not offer a persistable grant; viewing still works
+            // some providers do not offer a persistable grant; the copy we render from does not need it
         }
-        val view = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/pdf")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(view)
-        } catch (e: ActivityNotFoundException) {
-            errorText = "مفيش تطبيق على الجهاز بيفتح PDF."
+        importPdf(uri)
+    }
+
+    /** Renders the picked PDF's pages and opens them in the app's own review, never in another app. */
+    private fun importPdf(uri: Uri) {
+        if (reviewBusy) return
+        reviewBusy = true
+        lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) { PdfImport.renderToImages(applicationContext, uri) }
+            reviewBusy = false
+            if (files.isEmpty()) {
+                errorText = "معرفتش أفتح الـ PDF ده. جرّب ملف تاني."
+                return@launch
+            }
+            val pages = files.map { PageEdit(Uri.fromFile(it)) }
+            reviewPages = (reviewPages ?: emptyList()) + pages
         }
     }
 
@@ -174,7 +184,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openPdfPicker() {
         try {
-            pdfLauncher.launch(arrayOf("application/pdf"))
+            pdfLauncher.launch(arrayOf("application/pdf", "application/octet-stream"))
         } catch (t: Throwable) {
             errorText = "مفيش تطبيق على الجهاز بيفتح PDF."
         }
@@ -248,6 +258,7 @@ class MainActivity : ComponentActivity() {
                 if (!f.isFile) return@forEach
                 if (f.name.endsWith(".pdf") && f.name.contains("-")) f.delete()
                 if (f.name.startsWith("page-") && f.name.endsWith(".jpg")) f.delete()
+                if (f.name.startsWith("import-") && f.name.endsWith(".jpg")) f.delete()
                 if (f.name.startsWith("shot-") && f.name.endsWith(".jpg")) f.delete()
             }
         } catch (t: Throwable) {
