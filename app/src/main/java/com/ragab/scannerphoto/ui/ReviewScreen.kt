@@ -96,12 +96,12 @@ import androidx.compose.ui.graphics.drawscope.clipPath
  * The review step for imported photos: see the page, drag the four corners onto the paper,
  * pick a filter, then export. Same destination as a scan (name → save → share).
  */
-@Composable
 private const val CARD_ASPECT = 1.585f
 
 /** What shape the tool expects: an ID card, or anything sane for a page. */
 private fun aspectFor(page: PageEdit): Float = if (page.card) CARD_ASPECT else 0f
 
+@Composable
 fun ReviewScreen(
     pages: List<PageEdit>,
     busy: Boolean,
@@ -263,8 +263,8 @@ fun ReviewScreen(
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .raised(CircleShape, base = Color(0xFF19C6A8), elevation = 6.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF19C6A8))
                     .clickable { onDone() },
                 contentAlignment = Alignment.Center
             ) {
@@ -515,9 +515,16 @@ fun ReviewScreen(
         Button(
             onClick = onDone,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(54.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .height(54.dp)
+                .raised(RoundedCornerShape(16.dp), base = MaterialTheme.colorScheme.primary, elevation = 8.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent
+            )
         ) {
             if (busy) {
                 CircularProgressIndicator(

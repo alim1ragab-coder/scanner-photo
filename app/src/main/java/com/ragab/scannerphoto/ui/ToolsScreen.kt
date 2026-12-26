@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -178,8 +179,8 @@ private fun ToolCell(tool: ToolItem, modifier: Modifier = Modifier, onClick: () 
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .clip(CircleShape)
-                .background(tool.tint.copy(alpha = 0.14f)),
+                .raised(CircleShape, base = tool.tint.copy(alpha = 0.16f).compositeOver(Color.White), elevation = 4.dp)
+                .clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Image(

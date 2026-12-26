@@ -334,7 +334,7 @@ fun ScannerApp(
                     tab = key
                     screen = when (key) {
                         "tools" -> "tools"
-                        "me" -> "settings"
+                        "library" -> "library"
                         else -> "home"
                     }
                 })
@@ -377,6 +377,29 @@ fun ScannerApp(
                 SettingsScreen(
                     onBack = { screen = "home" },
                     onAbout = { showAbout = true }
+                )
+            } else if (screen == "library") {
+                LibraryScreen(
+                    store = store,
+                    docs = docs,
+                    onOpen = { doc ->
+                        if (!Exporter.openPdf(context, store.fileFor(doc.id))) {
+                            notify("مفيش تطبيق على الجهاز بيفتح PDF.")
+                        }
+                    },
+                    onShare = { doc -> Exporter.sharePdf(context, store.fileFor(doc.id), doc.name + ".pdf") },
+                    onShareImages = { doc ->
+                        val images = store.imagesFor(doc.id)
+                        if (images.isEmpty()) notify("مفيش صور محفوظة للملف ده.")
+                        else Exporter.shareImages(context, images, doc.name)
+                    },
+                    onRename = { doc -> renameTarget = doc },
+                    onDelete = { doc -> deleteTarget = doc },
+                    onOpenWith = { doc ->
+                        if (!Exporter.openPdf(context, store.fileFor(doc.id))) {
+                            notify("مفيش تطبيق على الجهاز بيفتح PDF.")
+                        }
+                    }
                 )
             } else if (screen == "tools") {
                 ToolsScreen(
@@ -826,9 +849,8 @@ private fun Tile(art: Int, description: String, modifier: Modifier = Modifier, o
     Column(
         modifier = modifier
             .height(162.dp)
-            .shadow(6.dp, RoundedCornerShape(22.dp))
+            .raised(RoundedCornerShape(22.dp), base = MaterialTheme.colorScheme.surface)
             .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surface)
             .clickable { onClick() }
     ) {
         Image(
@@ -1447,7 +1469,7 @@ private fun BottomTabs(current: String, onSelect: (String) -> Unit) {
         Triple("home", "الرئيسية", "home"),
         Triple("home", "الملفات", "files"),
         Triple("tools", "جميع الأدوات", "tools"),
-        Triple("settings", "أنا", "me")
+        Triple("library", "الصور المحفوظة", "library")
     )
     Column(
         modifier = Modifier
