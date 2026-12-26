@@ -982,7 +982,7 @@ object PageEditor {
                 val pageH = when (pageSize) {
                     PdfPageSize.LETTER -> 792
                     PdfPageSize.FIT -> (pageW * bitmap.height.toFloat() / bitmap.width.toFloat()).toInt()
-                        .coerceAtLeast(MARGIN * 2 + 1)
+                        .coerceAtLeast((MARGIN * 2).toInt() + 1)
                     else -> PAGE_H
                 }
                 val page = doc.startPage(

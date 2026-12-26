@@ -159,7 +159,7 @@ fun CameraScreen(
                     }
                     liveBusy = true
                     val bitmap = try {
-                        image.toBitmap()
+                        lumaBitmap(image)
                     } catch (t: Throwable) {
                         null
                     } finally {
@@ -373,4 +373,35 @@ private fun shoot(
     } catch (t: Throwable) {
         onFailed("الكاميرا مش جاهزة لسه. استنى ثانية وجرّب تاني.")
     }
+}
+
+/**
+ * The brightness channel of a camera frame as a bitmap. Detection only needs luma, and this
+ * avoids depending on any YUV conversion helper, so it works the same on every device.
+ */
+private fun lumaBitmap(image: androidx.camera.core.ImageProxy): Bitmap? = try {
+    val plane = image.planes[0]
+    val width = image.width
+    val height = image.height
+    val rowStride = plane.rowStride
+    val pixelStride = plane.pixelStride
+    if (width <= 0 || height <= 0 || rowStride <= 0) {
+        null
+    } else {
+        val buffer = plane.buffer
+        val row = ByteArray(rowStride)
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val readable = minOf(rowStride, buffer.remaining())
+            if (readable <= 0) break
+            buffer.get(row, 0, readable)
+            for (x in 0 until width) {
+                val v = row[x * pixelStride].toInt() and 0xFF
+                pixels[y * width + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            }
+        }
+        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+} catch (t: Throwable) {
+    null
 }
