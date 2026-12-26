@@ -140,6 +140,16 @@ object OutputMath {
     const val CARD_H = 153.1f
 
     /**
+     * The white border around a card pair, as a share of one card's width rather than a number of
+     * points: 5% of the card reads as a real margin and stays the same margin at any resolution
+     * or paper size.
+     */
+    const val CARD_BORDER_FRACTION = 0.05f
+
+    /** The border in points for a card of [cardW] points. */
+    fun cardBorder(cardW: Float = CARD_W): Float = cardW * CARD_BORDER_FRACTION
+
+    /**
      * Where each side of a card goes on the page: side by side at the card's real physical size,
      * centred, front on the left. A card copy is worth something only if it comes out the size of
      * the card in his hand, so this is a fixed size and not a share of the page.
@@ -196,12 +206,18 @@ object OutputMath {
      * copy is the card, not an A4 sheet with a card floating in the middle of it, so the page is
      * as wide as one card and as tall as the two stacked. A4 stays for documents.
      */
-    fun cardPage(widths: IntArray, heights: IntArray, cardW: Float = CARD_W): Pair<Int, Int> {
+    fun cardPage(
+        widths: IntArray,
+        heights: IntArray,
+        cardW: Float = CARD_W,
+        border: Float = cardBorder()
+    ): Pair<Int, Int> {
         if (widths.isEmpty() || widths.size != heights.size) return A4_W to A4_H
         if (widths.any { it <= 0 } || heights.any { it <= 0 }) return A4_W to A4_H
         val total = widths.mapIndexed { i, w -> cardW * heights[i].toFloat() / w.toFloat() }.sum()
         if (total <= 0f) return A4_W to A4_H
-        return cardW.roundToInt().coerceAtLeast(1) to total.roundToInt().coerceAtLeast(1)
+        return (cardW + border * 2f).roundToInt().coerceAtLeast(1) to
+            (total + border * 2f).roundToInt().coerceAtLeast(1)
     }
 
     /** The rectangle an image takes inside [rect] keeping its own shape, centred in it. */

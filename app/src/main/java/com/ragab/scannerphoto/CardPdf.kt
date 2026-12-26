@@ -34,11 +34,14 @@ object CardPdf {
             // No A4 sheet with a card floating in the middle of it.
             val widths = IntArray(bitmaps.size) { bitmaps[it].width }
             val heights = IntArray(bitmaps.size) { bitmaps[it].height }
-            val size = OutputMath.cardPage(widths, heights)
+            // An even white border around the whole pair, the same on all four sides, sized as a
+            // share of the card so it looks the same at any resolution.
+            val border = OutputMath.cardBorder()
+            val size = OutputMath.cardPage(widths, heights, border = border)
             val page = doc.startPage(PdfDocument.PageInfo.Builder(size.first, size.second, 1).create())
             page.canvas.drawColor(android.graphics.Color.WHITE)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            val slots = OutputMath.cardStack(widths, heights, size.first, size.second, margin = 0f)
+            val slots = OutputMath.cardStack(widths, heights, size.first, size.second, margin = border)
             bitmaps.forEachIndexed { index, bitmap ->
                 val slot = slots.getOrNull(index)
                 if (slot != null) {

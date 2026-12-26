@@ -221,19 +221,42 @@ class OutputMathTest {
     }
 
     @Test
-    fun aCardPageIsExactlyTheTwoCards() {
+    fun aCardPageHasAnEvenWhiteBorderAroundThePair() {
+        val widths = intArrayOf(1200, 1600)
+        val heights = intArrayOf(900, 800)
+        val border = OutputMath.cardBorder()
+        val page = OutputMath.cardPage(widths, heights)
+        val slots = OutputMath.cardStack(widths, heights, page.first, page.second, margin = border)
+        assertEquals(2, slots.size)
+        // the same border on all four sides of the pair
+        assertEquals("left border", border, slots[0][0], 1f)
+        assertEquals("top border", border, slots[0][1], 1f)
+        assertEquals("right border", border, page.first - slots[0][2], 1f)
+        assertEquals("bottom border", border, page.second - slots[1][3], 1f)
+        // and the two sides are still flush against each other, as he asked
+        assertEquals("flush between the sides", slots[0][3], slots[1][1], 0.01f)
+        // the border is a share of the card, so it looks the same at any size
+        assertEquals(OutputMath.CARD_W * OutputMath.CARD_BORDER_FRACTION, border, 0.001f)
+        assertEquals("a bigger card gets a bigger border", 50f, OutputMath.cardBorder(1000f), 0.001f)
+    }
+
+    @Test
+    fun aTwoSidedCardPageHasASlotForEachSide() {
+        // regression: a card page is built from both sides, never silently from one
         val widths = intArrayOf(1200, 1600)
         val heights = intArrayOf(900, 800)
         val page = OutputMath.cardPage(widths, heights)
-        val slots = OutputMath.cardStack(widths, heights, page.first, page.second, margin = 0f)
-        assertEquals(2, slots.size)
-        assertEquals("starts at the left edge", 0f, slots[0][0], 1f)
-        assertEquals("starts at the top edge", 0f, slots[0][1], 1f)
-        assertEquals("the first side spans the page", page.first.toFloat(), slots[0][2], 1f)
-        assertEquals("the last side ends at the bottom edge", page.second.toFloat(), slots[1][3], 1f)
-        assertEquals("the two are flush", slots[0][3], slots[1][1], 0.01f)
-        assertEquals("no paper at the side", 0f, slots[1][0], 1f)
-        assertTrue("the page is one card wide", page.first <= 243) // CARD_W is 242.6pt
-        assertTrue("the page is the two cards tall", page.second > page.first)
+        val slots = OutputMath.cardStack(
+            widths,
+            heights,
+            page.first,
+            page.second,
+            margin = OutputMath.cardBorder()
+        )
+        assertEquals("one slot per side", widths.size, slots.size)
+        for (slot in slots) {
+            assertTrue("slot stays inside the page", slot[0] >= 0f && slot[1] >= 0f)
+            assertTrue("slot stays inside the page", slot[2] <= page.first && slot[3] <= page.second)
+        }
     }
 }

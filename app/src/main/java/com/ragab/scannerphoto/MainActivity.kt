@@ -41,6 +41,10 @@ class MainActivity : ComponentActivity() {
         /** ISO/IEC 7810 ID-1: 85.60 x 53.98 mm, the shape every bank card has. */
         const val CARD_ASPECT = 1.585f
         const val KEY_REVIEW = "review-pages"
+        const val KEY_CARD_FRONT = "card-front"
+        const val KEY_CARD_BACK = "card-back"
+        const val KEY_CARD_AWAITING_BACK = "card-awaiting-back"
+        const val KEY_CARD_BACK_REVIEW = "card-back-review"
         const val KEY_ERROR = "review-error"
         const val PREFS = "output-defaults"
         const val KEY_FORMAT = "format"
@@ -131,6 +135,13 @@ class MainActivity : ComponentActivity() {
             outState.putStringArrayList(KEY_REVIEW, ArrayList(pages.map { encodePage(it) }))
         }
         errorText?.let { outState.putString(KEY_ERROR, it) }
+        // The card flow lives in these four, and the review pages do not carry it: without them a
+        // recreation between the two captures (the camera coming back, a rotation, low memory)
+        // left cardFront null and the page was built from one picture.
+        cardFront?.let { outState.putString(KEY_CARD_FRONT, encodePage(it)) }
+        cardBack?.let { outState.putString(KEY_CARD_BACK, encodePage(it)) }
+        outState.putBoolean(KEY_CARD_AWAITING_BACK, cardAwaitingBack)
+        outState.putBoolean(KEY_CARD_BACK_REVIEW, cardBackReview)
     }
 
     private fun encodePage(page: PageEdit): String = listOf(
@@ -175,6 +186,12 @@ class MainActivity : ComponentActivity() {
             if (restored.isNotEmpty()) reviewPages = restored
         }
         savedInstanceState?.getString(KEY_ERROR)?.let { errorText = it }
+        savedInstanceState?.getString(KEY_CARD_FRONT)?.let { cardFront = decodePage(it) }
+        savedInstanceState?.getString(KEY_CARD_BACK)?.let { cardBack = decodePage(it) }
+        savedInstanceState?.let {
+            cardAwaitingBack = it.getBoolean(KEY_CARD_AWAITING_BACK, cardAwaitingBack)
+            cardBackReview = it.getBoolean(KEY_CARD_BACK_REVIEW, cardBackReview)
+        }
         runCatching { Ads.start(this) }
         loadOutputDefaults()
         enableEdgeToEdge()
@@ -342,8 +359,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun finishReview(pages: List<PageEdit>) {
-        val isCard = cardFront != null
-        val toRender = if (isCard) listOfNotNull(cardFront, cardBack) else pages
+        // The two sides live in cardFront/cardBack; a restored page that is marked as a card is
+        // the fallback, so a card can never quietly be built as a one-sided document.
+        val sides = listOfNotNull(cardFront, cardBack).ifEmpty { pages.filter { it.card } }
+        val isCard = sides.isNotEmpty()
+        val toRender = if (isCard) sides else pages
         if (toRender.isEmpty()) {
             reviewPages = null
             return
