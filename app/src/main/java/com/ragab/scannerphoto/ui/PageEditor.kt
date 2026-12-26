@@ -822,8 +822,14 @@ object PageEditor {
      * picture does not look like a page on a darker surface, and the caller keeps its default.
      */
     fun detectQuad(context: Context, uri: Uri, rotation: Int, targetAspect: Float = 0f): FloatArray? {
+        // A sheet of paper on a table is a thin, low-contrast edge at 360 px, and a miss there is
+        // what leaves the frame sitting on the whole photo. One more pass at twice the size, only
+        // when the first found nothing, costs a moment and finds the paper far more often.
         val small = load(context, uri, 360) ?: return null
-        return detectQuadFromBitmap(rotate(small, rotation), targetAspect)
+        val first = detectQuadFromBitmap(rotate(small, rotation), targetAspect)
+        if (first != null) return first
+        val bigger = load(context, uri, 720) ?: return null
+        return detectQuadFromBitmap(rotate(bigger, rotation), targetAspect)
     }
 
     /** The same detection the crop screen trusts, for a live camera frame or any bitmap. */

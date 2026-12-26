@@ -131,7 +131,9 @@ data class ScanOutcome(
     val isCard: Boolean,
     val pages: List<Uri>,
     /** The two sides of a card, kept so a side can be turned on the ready screen. */
-    val cardPages: List<PageEdit> = emptyList()
+    val cardPages: List<PageEdit> = emptyList(),
+    /** Both sides in one picture with a white border: what a card save writes by default. */
+    val cardPair: Uri? = null
 )
 
 @Composable
@@ -260,7 +262,18 @@ fun ScannerApp(
             if (Exporter.exportToDownloads(context, file, fullName)) "Download/${Exporter.FOLDER}" else null
 
         OutputFormat.IMAGES -> {
-            var saved = 0
+            val pair = scan.cardPair
+            if (scan.isCard && pair != null) {
+                val source = pair.path?.let { File(it) }
+                if (source != null && source.exists() &&
+                    Exporter.exportImage(context, source, Exporter.sanitizeWith(displayName, ".jpg")) != null
+                ) {
+                    "Pictures/${Exporter.FOLDER}"
+                } else {
+                    null
+                }
+            } else {
+                var saved = 0
             scan.pages.forEachIndexed { i, uri ->
                 val source = uri.path?.let { File(it) }
                 if (source != null && source.exists()) {
@@ -269,6 +282,7 @@ fun ScannerApp(
                 }
             }
             if (saved > 0) "Pictures/${Exporter.FOLDER} ($saved ${if (saved == 1) "صورة" else "صور"})" else null
+            }
         }
 
         OutputFormat.LONG -> {
@@ -525,7 +539,7 @@ fun ScannerApp(
                     onScan = onStartScan,
                     onScanCard = onStartCard,
                     onImportGallery = onImportGallery,
-                    onFiles = onFiles,
+                    onFiles = { screen = "library" },
                     onPdfFiles = onPdfFiles,
                     hasImages = { id -> store.imagesFor(id).isNotEmpty() },
                     onShareImages = { doc ->
@@ -1389,10 +1403,10 @@ private fun ResultScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(saveCopyTitle(format), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(saveCopyTitle(format, outcome.isCard), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        saveCopyDetail(format),
+                        saveCopyDetail(format, outcome.isCard),
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1485,20 +1499,24 @@ private fun savedLine(format: OutputFormat, isCard: Boolean): String {
         OutputFormat.IMAGES -> "صور JPEG"
         OutputFormat.LONG -> "صورة واحدة طويلة"
     }
-    val shape = if (isCard) "صفحة واحدة" else "مقصوصة على الحدود وواضحة"
+    val shape = if (isCard) "الوش والضهر في صورة واحدة" else "مقصوصة على الحدود وواضحة"
     return shape + " · " + what
 }
 
 /** The switch has to name the format it copies, because that is what lands in the folder. */
-private fun saveCopyTitle(format: OutputFormat): String = when (format) {
+private fun saveCopyTitle(format: OutputFormat, isCard: Boolean): String = when (format) {
     OutputFormat.PDF -> "حفظ ملف PDF في التنزيلات"
-    OutputFormat.IMAGES -> "حفظ صور JPEG في المعرض"
+    OutputFormat.IMAGES -> if (isCard) "حفظ صورة واحدة في المعرض" else "حفظ صور JPEG في المعرض"
     OutputFormat.LONG -> "حفظ صورة طويلة في التنزيلات"
 }
 
-private fun saveCopyDetail(format: OutputFormat): String = when (format) {
+private fun saveCopyDetail(format: OutputFormat, isCard: Boolean): String = when (format) {
     OutputFormat.PDF -> "ملف PDF في مجلد Scan Photo Lite"
-    OutputFormat.IMAGES -> "صور JPEG تظهر في المعرض وتطبيق الملفات"
+    OutputFormat.IMAGES -> if (isCard) {
+        "صورة واحدة فيها الوش والضهر، بحدود بيضا"
+    } else {
+        "صور JPEG تظهر في المعرض وتطبيق الملفات"
+    }
     OutputFormat.LONG -> "صورة JPEG واحدة تظهر في المعرض"
 }
 

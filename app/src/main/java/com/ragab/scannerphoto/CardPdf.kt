@@ -65,6 +65,43 @@ object CardPdf {
         }
     }
 
+    /**
+     * The same page as one JPEG: both sides flush, an even white border around the pair. This is
+     * what «حفظ» writes by default - one picture he can find in the gallery, not a PDF he has to
+     * go looking for.
+     */
+    fun buildImage(context: Context, images: List<Uri>, outFile: File): Boolean {
+        if (images.isEmpty()) return false
+        val sides = images.mapNotNull { decode(context, it) }.map { upright(it) }
+        if (sides.isEmpty()) return false
+        return try {
+            val widths = IntArray(sides.size) { sides[it].width }
+            val heights = IntArray(sides.size) { sides[it].height }
+            val cardW = widths.max().toFloat()
+            val border = cardW * OutputMath.CARD_BORDER_FRACTION
+            val size = OutputMath.cardPage(widths, heights, cardW = cardW, border = border)
+            val slots = OutputMath.cardStack(widths, heights, size.first, size.second, cardW = cardW, margin = border)
+            val page = Bitmap.createBitmap(size.first, size.second, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(page)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            sides.forEachIndexed { index, bitmap ->
+                val slot = slots.getOrNull(index)
+                if (slot != null) {
+                    canvas.drawBitmap(bitmap, null, RectF(slot[0], slot[1], slot[2], slot[3]), paint)
+                }
+            }
+            sides.forEach { it.recycle() }
+            val ok = java.io.FileOutputStream(outFile).use { out ->
+                page.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
+            page.recycle()
+            ok && outFile.exists() && outFile.length() > 0L
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
     /** A card is wider than it is tall: a side captured the other way up is turned to match. */
     private fun upright(bitmap: Bitmap): Bitmap {
         if (bitmap.height <= bitmap.width) return bitmap

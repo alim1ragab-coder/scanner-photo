@@ -66,7 +66,9 @@ class MainActivity : ComponentActivity() {
     private var preset by mutableStateOf(ToolPreset.PLAIN)
     private var quality by mutableStateOf(OutputQuality.MEDIUM)
     private var pageSize by mutableStateOf(PdfPageSize.A4)
-    private var format by mutableStateOf(OutputFormat.PDF)
+    // Saving makes one image by default: a card comes out as a single picture with both sides in
+    // it, and a PDF is something he chooses, not something he discovers.
+    private var format by mutableStateOf(OutputFormat.IMAGES)
 
     private var target = Target.SCAN
     private var cardFrontUri: Uri? = null
@@ -301,10 +303,11 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     // Close camera immediately so the user sees the captured photo full-screen right away.
-                    reviewPages = (reviewPages ?: emptyList()) + PageEdit(
-                        uri,
-                        filter = activePreset.filter ?: PageFilter.PHOTO_SMART
-                    )
+                    val page = PageEdit(uri, filter = activePreset.filter ?: PageFilter.PHOTO_SMART)
+                    reviewPages = (reviewPages ?: emptyList()) + page
+                    // Find the paper now, on the captured photo, so the frame is already on its
+                    // edges when the crop screen opens instead of sitting on the whole photo.
+                    detectOnCapture(page, aspectFor(page))
                 }
                 target = Target.SCAN
             }
@@ -318,17 +321,44 @@ class MainActivity : ComponentActivity() {
                 // Card starts in Photo mode and goes through full-screen review -> Next asks front/both.
                 cardFrontUri = uri
                 cardAwaitingBack = true
-                reviewPages = listOf(PageEdit(uri, filter = PageFilter.PHOTO_SMART, card = true))
+                val page = PageEdit(uri, filter = PageFilter.PHOTO_SMART, card = true)
+                reviewPages = listOf(page)
+                detectOnCapture(page, CARD_ASPECT)
                 target = Target.SCAN
             }
 
             Target.CARD_BACK -> {
                 cardBackReview = true
-                reviewPages = listOf(PageEdit(uri, filter = PageFilter.PHOTO_SMART, card = true))
+                val page = PageEdit(uri, filter = PageFilter.PHOTO_SMART, card = true)
+                reviewPages = listOf(page)
+                detectOnCapture(page, CARD_ASPECT)
                 target = Target.SCAN
             }
         }
     }
+
+    /**
+     * Looks for the paper (or the card) on the photo that was just taken and puts the frame on it,
+     * so the crop screen opens on the edges he can nudge rather than on the whole photo.
+     */
+    private fun detectOnCapture(page: PageEdit, aspect: Float) {
+        lifecycleScope.launch {
+            val quad = withContext(Dispatchers.IO) {
+                try {
+                    PageEditor.detectQuad(this@MainActivity, page.uri, page.rotation, aspect)
+                } catch (t: Throwable) {
+                    null
+                }
+            } ?: return@launch
+            // Only a page that is still untouched takes the detected frame.
+            val current = reviewPages ?: return@launch
+            reviewPages = current.map {
+                if (it.id == page.id && it.hasInitialQuad()) it.with(quad = quad) else it
+            }
+        }
+    }
+
+    private fun aspectFor(page: PageEdit): Float = if (page.card) CARD_ASPECT else 0f
 
     private fun openPdfPicker() {
         try {
@@ -372,7 +402,11 @@ class MainActivity : ComponentActivity() {
         reviewBusy = true
         lifecycleScope.launch {
             val built = withContext(Dispatchers.IO) {
-                if (isCard) renderCard(toRender) else renderPages(toRender)
+                if (isCard) {
+                    renderCard(toRender)?.let { Triple(it.first, it.second, it.third) }
+                } else {
+                    renderPages(toRender)?.let { Triple(it.first, it.second, null as Uri?) }
+                }
             }
             reviewBusy = false
             if (built == null) {
@@ -389,13 +423,14 @@ class MainActivity : ComponentActivity() {
                 pageCount = if (isCard) 1 else toRender.size,
                 isCard = isCard,
                 pages = built.second,
-                cardPages = if (isCard) toRender else emptyList()
+                cardPages = if (isCard) toRender else emptyList(),
+                cardPair = built.third
             )
         }
     }
 
     /** Front and back composed onto one A4 page, plus the two page images for sharing. */
-    private fun renderCard(pages: List<PageEdit>): Pair<File, List<Uri>>? {
+    private fun renderCard(pages: List<PageEdit>): Triple<File, List<Uri>, Uri?>? {
         if (pages.isEmpty()) return null
         return try {
             val uris = ArrayList<Uri>()
@@ -407,7 +442,10 @@ class MainActivity : ComponentActivity() {
             }
             val pdf = tempFile("card")
             if (!CardPdf.build(this, uris, pdf)) return null
-            pdf to uris
+            // One picture with both sides in it, which is what a save writes by default.
+            val pair = File(cacheDir, "card-pair-${System.currentTimeMillis()}.jpg")
+            val pairUri = if (CardPdf.buildImage(this, uris, pair)) Uri.fromFile(pair) else null
+            Triple(pdf, uris, pairUri)
         } catch (t: Throwable) {
             null
         }
@@ -477,7 +515,8 @@ class MainActivity : ComponentActivity() {
                 pageCount = 1,
                 isCard = true,
                 pages = built.second,
-                cardPages = edits
+                cardPages = edits,
+                cardPair = built.third
             )
         }
     }
@@ -508,7 +547,8 @@ class MainActivity : ComponentActivity() {
                 pageCount = 1,
                 isCard = true,
                 pages = built.second,
-                cardPages = pages
+                cardPages = pages,
+                cardPair = built.third
             )
         }
     }
@@ -521,7 +561,7 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         format = prefs.getString(KEY_FORMAT, null)?.let { name ->
             OutputFormat.values().firstOrNull { it.name == name }
-        } ?: OutputFormat.PDF
+        } ?: OutputFormat.IMAGES
         quality = prefs.getString(KEY_QUALITY, null)?.let { name ->
             OutputQuality.values().firstOrNull { it.name == name }
         } ?: OutputQuality.MEDIUM
