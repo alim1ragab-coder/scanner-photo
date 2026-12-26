@@ -108,6 +108,54 @@ class OutputMathTest {
     }
 
     @Test
+    fun bothSidesOfACardComeOutAtTheSizeOfTheCard() {
+        val slots = OutputMath.cardSlots(2)
+        assertEquals(2, slots.size)
+        val front = slots[0]
+        val back = slots[1]
+        // a bank card is 85.60 x 53.98 mm, which is 242.6 x 153.1 points
+        assertEquals(OutputMath.CARD_W, front[2] - front[0], 0.01f)
+        assertEquals(OutputMath.CARD_H, front[3] - front[1], 0.01f)
+        assertEquals(OutputMath.CARD_W, back[2] - back[0], 0.01f)
+        // side by side, front on the left, the same height, never overlapping
+        assertTrue("front must be left of the back", front[0] < back[0])
+        assertEquals(front[1], back[1], 0.01f)
+        assertTrue("the two cards must not overlap", front[2] <= back[0])
+        // centred on the page, and inside it
+        assertEquals(OutputMath.A4_W / 2f, (front[0] + back[2]) / 2f, 0.01f)
+        assertTrue(front[0] > 0f && back[2] < OutputMath.A4_W)
+        assertTrue(front[1] > 0f && front[3] < OutputMath.A4_H)
+        // the card is not stretched to fill the page: it keeps its real height
+        assertTrue("a card is far shorter than A4", front[3] - front[1] < OutputMath.A4_H / 3f)
+    }
+
+    @Test
+    fun oneSideIsCentredAlone() {
+        val slots = OutputMath.cardSlots(1)
+        assertEquals(1, slots.size)
+        assertEquals(OutputMath.A4_W / 2f, (slots[0][0] + slots[0][2]) / 2f, 0.01f)
+        assertEquals(OutputMath.A4_H / 2f, (slots[0][1] + slots[0][3]) / 2f, 0.01f)
+        assertEquals(emptyList<FloatArray>(), OutputMath.cardSlots(0))
+    }
+
+    @Test
+    fun anImageKeepsItsShapeInsideItsCardSlot() {
+        val slot = OutputMath.cardSlots(1)[0]
+        // a photo in the card's own proportion fills the slot exactly
+        val exact = OutputMath.fitInside(slot, 2426, 1531)
+        assertEquals(slot[0], exact[0], 0.01f)
+        assertEquals(slot[1], exact[1], 0.01f)
+        assertEquals(slot[2], exact[2], 0.01f)
+        assertEquals(slot[3], exact[3], 0.01f)
+        // a square photo is centred and narrower than the card, never stretched
+        val square = OutputMath.fitInside(slot, 1000, 1000)
+        assertEquals(OutputMath.CARD_H, square[3] - square[1], 0.01f)
+        assertEquals(OutputMath.CARD_H, square[2] - square[0], 0.01f)
+        assertEquals((slot[0] + slot[2]) / 2f, (square[0] + square[2]) / 2f, 0.01f)
+        assertEquals((slot[1] + slot[3]) / 2f, (square[1] + square[3]) / 2f, 0.01f)
+    }
+
+    @Test
     fun theDefaultNameFollowsThePattern() {
         // same clock as OutputMath uses, so the assertion is about the pattern, not the zone
         val calendar = Calendar.getInstance(Locale.US)

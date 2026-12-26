@@ -7,40 +7,37 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import com.ragab.scannerphoto.data.OutputMath
 import java.io.File
 
-/** Turns the scanned page images into one A4 PDF, used by the card flow (front + back). */
+/**
+ * Turns the two sides of a card into one A4 PDF with both sides at the card's real size, side by
+ * side on white: the way an ID copy is printed, so it can be checked against the card in his hand.
+ */
 object CardPdf {
 
-    private const val PAGE_W = 595
-    private const val PAGE_H = 842
-    private const val MARGIN = 22f
+    private const val PAGE_W = OutputMath.A4_W
+    private const val PAGE_H = OutputMath.A4_H
     private const val MAX_SIDE = 2200
 
     fun build(context: Context, images: List<Uri>, outFile: File): Boolean {
         if (images.isEmpty()) return false
         val doc = PdfDocument()
         return try {
-            // Both sides on one A4 page, front above back, the way an ID copy is filed.
+            // Both sides on one white page at the card's real size, front on the left. Each side
+            // keeps its own shape inside its card-sized slot, so nothing is stretched.
             val bitmaps = images.mapNotNull { decode(context, it) }
             if (bitmaps.isEmpty()) return false
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())
-            val availableW = PAGE_W - MARGIN * 2
-            val slotH = (PAGE_H - MARGIN * 2 - MARGIN) / bitmaps.size.coerceAtLeast(1)
+            page.canvas.drawColor(android.graphics.Color.WHITE)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            var top = MARGIN
-            bitmaps.forEach { bitmap ->
-                val scale = minOf(availableW / bitmap.width.toFloat(), slotH / bitmap.height.toFloat())
-                val width = bitmap.width * scale
-                val height = bitmap.height * scale
-                val left = (PAGE_W - width) / 2f
-                page.canvas.drawBitmap(
-                    bitmap,
-                    null,
-                    RectF(left, top + (slotH - height) / 2f, left + width, top + (slotH - height) / 2f + height),
-                    paint
-                )
-                top += slotH + MARGIN
+            val slots = OutputMath.cardSlots(bitmaps.size, PAGE_W, PAGE_H)
+            bitmaps.forEachIndexed { index, bitmap ->
+                val slot = slots.getOrNull(index)
+                if (slot != null) {
+                    val box = OutputMath.fitInside(slot, bitmap.width, bitmap.height)
+                    page.canvas.drawBitmap(bitmap, null, RectF(box[0], box[1], box[2], box[3]), paint)
+                }
                 bitmap.recycle()
             }
             doc.finishPage(page)

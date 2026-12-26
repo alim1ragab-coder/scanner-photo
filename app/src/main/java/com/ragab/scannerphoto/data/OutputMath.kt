@@ -125,6 +125,44 @@ object OutputMath {
         return width to height.coerceAtLeast(1)
     }
 
+    /** ISO/IEC 7810 ID-1, the size of a bank card, in PDF points: 85.60 x 53.98 mm. */
+    const val CARD_W = 242.6f
+    const val CARD_H = 153.1f
+
+    /**
+     * Where each side of a card goes on the page: side by side at the card's real physical size,
+     * centred, front on the left. A card copy is worth something only if it comes out the size of
+     * the card in his hand, so this is a fixed size and not a share of the page.
+     */
+    fun cardSlots(
+        count: Int,
+        pageW: Int = A4_W,
+        pageH: Int = A4_H,
+        gap: Float = 24f
+    ): List<FloatArray> {
+        if (count <= 0) return emptyList()
+        val totalW = CARD_W * count + gap * (count - 1)
+        val top = (pageH - CARD_H) / 2f
+        val first = (pageW - totalW) / 2f
+        return (0 until count).map { i ->
+            val left = first + i * (CARD_W + gap)
+            floatArrayOf(left, top, left + CARD_W, top + CARD_H)
+        }
+    }
+
+    /** The rectangle an image takes inside [rect] keeping its own shape, centred in it. */
+    fun fitInside(rect: FloatArray, imageW: Int, imageH: Int): FloatArray {
+        val boxW = rect[2] - rect[0]
+        val boxH = rect[3] - rect[1]
+        if (imageW <= 0 || imageH <= 0 || boxW <= 0f || boxH <= 0f) return rect
+        val scale = minOf(boxW / imageW, boxH / imageH)
+        val width = imageW * scale
+        val height = imageH * scale
+        val left = rect[0] + (boxW - width) / 2f
+        val top = rect[1] + (boxH - height) / 2f
+        return floatArrayOf(left, top, left + width, top + height)
+    }
+
     /** Scan_2026-12-26_1432 */
     fun defaultName(date: Date, prefix: String = "Scan"): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US)
