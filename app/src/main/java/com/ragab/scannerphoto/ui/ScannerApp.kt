@@ -159,8 +159,10 @@ fun ScannerApp(
     onStartPreset: (ToolPreset) -> Unit,
     quality: OutputQuality,
     pageSize: PdfPageSize,
+    outputFormat: OutputFormat,
     onQualityChange: (OutputQuality) -> Unit,
     onPageSizeChange: (PdfPageSize) -> Unit,
+    onFormatChange: (OutputFormat) -> Unit,
     onReviewChange: (List<PageEdit>) -> Unit,
     onReviewCancel: () -> Unit,
     onReviewAddMore: () -> Unit,
@@ -210,7 +212,6 @@ fun ScannerApp(
         scope.launch { snackbar.showSnackbar(message) }
     }
 
-    var outputFormat by remember { mutableStateOf(OutputFormat.PDF) }
     var showFormatChooser by remember { mutableStateOf(false) }
 
     var saving by remember { mutableStateOf(false) }
@@ -284,6 +285,16 @@ fun ScannerApp(
                 out.delete()
                 if (label != null) "Pictures/${Exporter.FOLDER}" else null
             }
+        }
+    }
+
+    /**
+     * Renders the pages with the settings as they stand and goes to the save screen. This is what
+     * «التالي» does: he never sees the output options unless he asks for them.
+     */
+    fun commitReview() {
+        runCatching { onReviewDone() }.onFailure {
+            notify("حصلت مشكلة وإحنا بنجهّز الملف. جرّب تاني.")
         }
     }
 
@@ -447,7 +458,9 @@ fun ScannerApp(
                     onCancel = onReviewCancel,
                     onAddMore = onReviewAddMore,
                     onShootMore = onReviewShootMore,
-                    onDone = { if (reviewDoneGate()) showFormatChooser = true }
+                    onDone = { if (reviewDoneGate()) commitReview() },
+                    settingsLine = outcomeLine(outputFormat, quality, pageSize),
+                    onEditSettings = { showFormatChooser = true }
                 )
             } else if (scan != null) {                ResultScreen(
                     outcome = scan,
@@ -559,7 +572,7 @@ fun ScannerApp(
                 TextButton(
                     onClick = {
                         onCardFrontOnly()
-                        showFormatChooser = true
+                        commitReview()
                     }
                 ) { Text("الوش بس", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -572,20 +585,24 @@ fun ScannerApp(
             back = cardBackPage,
             onDone = {
                 onCardPreviewDone()
-                showFormatChooser = true
+                commitReview()
             },
             onRetake = { onCardBoth() }
         )
     }
 
     if (showFormatChooser) {
+            // What to put back if he cancels: the editor applies as he taps, like a settings sheet.
+            val formatAtOpen = remember { outputFormat }
+            val qualityAtOpen = remember { quality }
+            val pageSizeAtOpen = remember { pageSize }
             AlertDialog(
                 onDismissRequest = { showFormatChooser = false },
                 // The title says what he is about to get, not what he is being asked.
                 title = {
                     Column {
                         Text(
-                            "هيتحفظ إيه؟",
+                            "إعدادات الحفظ",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -617,7 +634,7 @@ fun ScannerApp(
                                         else MaterialTheme.colorScheme.outlineVariant,
                                         shape = RoundedCornerShape(14.dp)
                                     )
-                                    .clickable { outputFormat = format }
+                                    .clickable { onFormatChange(format) }
                                     .padding(vertical = 12.dp, horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -673,20 +690,23 @@ fun ScannerApp(
                 // to a small text button under it. No row commits on a single tap any more.
                 confirmButton = {
                     Button(
-                        onClick = {
-                            showFormatChooser = false
-                            runCatching { onReviewDone() }.onFailure {
-                                notify("حصلت مشكلة وإحنا بنجهّز الملف. جرّب تاني.")
-                            }
-                        },
+                        onClick = { showFormatChooser = false },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text("متابعة", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("تم", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showFormatChooser = false }) {
+                    TextButton(
+                        onClick = {
+                            // «إلغاء» puts back what was set when the editor was opened.
+                            onFormatChange(formatAtOpen)
+                            onQualityChange(qualityAtOpen)
+                            onPageSizeChange(pageSizeAtOpen)
+                            showFormatChooser = false
+                        }
+                    ) {
                         Text("إلغاء", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

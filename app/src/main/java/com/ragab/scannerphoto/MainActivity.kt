@@ -23,6 +23,7 @@ import com.ragab.scannerphoto.data.ScanStore
 import com.ragab.scannerphoto.ui.AppTheme
 import com.ragab.scannerphoto.ui.FlashMode
 import com.ragab.scannerphoto.ui.PageEdit
+import com.ragab.scannerphoto.ui.OutputFormat
 import com.ragab.scannerphoto.ui.PageEditor
 import com.ragab.scannerphoto.ui.PageFilter
 import com.ragab.scannerphoto.ui.ScanOutcome
@@ -38,6 +39,10 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val KEY_REVIEW = "review-pages"
         const val KEY_ERROR = "review-error"
+        const val PREFS = "output-defaults"
+        const val KEY_FORMAT = "format"
+        const val KEY_QUALITY = "quality"
+        const val KEY_PAGE = "page-size"
     }
 
 
@@ -54,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private var preset by mutableStateOf(ToolPreset.PLAIN)
     private var quality by mutableStateOf(OutputQuality.MEDIUM)
     private var pageSize by mutableStateOf(PdfPageSize.A4)
+    private var format by mutableStateOf(OutputFormat.PDF)
 
     private var target = Target.SCAN
     private var cardFrontUri: Uri? = null
@@ -167,6 +173,7 @@ class MainActivity : ComponentActivity() {
         }
         savedInstanceState?.getString(KEY_ERROR)?.let { errorText = it }
         runCatching { Ads.start(this) }
+        loadOutputDefaults()
         enableEdgeToEdge()
         store = ScanStore(applicationContext)
         cleanTemp()
@@ -203,8 +210,10 @@ class MainActivity : ComponentActivity() {
                     onPdfFiles = { openPdfPicker() },
                     quality = quality,
                     pageSize = pageSize,
-                    onQualityChange = { quality = it },
-                    onPageSizeChange = { pageSize = it },
+                    outputFormat = format,
+                    onQualityChange = { quality = it; saveOutputDefaults() },
+                    onPageSizeChange = { pageSize = it; saveOutputDefaults() },
+                    onFormatChange = { format = it; saveOutputDefaults() },
                     onStartPreset = { chosen ->
                         preset = chosen
                         if (chosen.card) openCamera(Target.CARD_FRONT) else openCamera(Target.SCAN)
@@ -429,6 +438,31 @@ class MainActivity : ComponentActivity() {
             }
             outcome = ScanOutcome(file = file, pageCount = pages.size, isCard = true, pages = pages)
         }
+    }
+
+    /**
+     * His last choice of type, quality and paper is the default next time, so «حفظ» always has
+     * something sensible to save with and he never has to pick the same things twice.
+     */
+    private fun loadOutputDefaults() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        format = prefs.getString(KEY_FORMAT, null)?.let { name ->
+            OutputFormat.values().firstOrNull { it.name == name }
+        } ?: OutputFormat.PDF
+        quality = prefs.getString(KEY_QUALITY, null)?.let { name ->
+            OutputQuality.values().firstOrNull { it.name == name }
+        } ?: OutputQuality.MEDIUM
+        pageSize = prefs.getString(KEY_PAGE, null)?.let { name ->
+            PdfPageSize.values().firstOrNull { it.name == name }
+        } ?: PdfPageSize.A4
+    }
+
+    private fun saveOutputDefaults() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_FORMAT, format.name)
+            .putString(KEY_QUALITY, quality.name)
+            .putString(KEY_PAGE, pageSize.name)
+            .apply()
     }
 
     private fun tempFile(prefix: String): File =

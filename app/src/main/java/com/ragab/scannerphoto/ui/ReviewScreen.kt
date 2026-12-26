@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -118,7 +120,9 @@ fun ReviewScreen(
     onCancel: () -> Unit,
     onAddMore: () -> Unit,
     onShootMore: () -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    settingsLine: String = "",
+    onEditSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var index by remember { mutableIntStateOf(0) }
@@ -588,6 +592,29 @@ fun ReviewScreen(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onPrimary
                 )
+            }
+            // The settings are shown, not asked. «التالي» saves with these; whoever wants
+            // something else opens the editor here and never sees a dialog otherwise.
+            TextButton(
+                onClick = onEditSettings,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "تعديل الإعدادات",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        settingsLine,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
