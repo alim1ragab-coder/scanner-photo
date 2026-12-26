@@ -102,7 +102,7 @@ fun ReviewScreen(
     val base by produceState<android.graphics.Bitmap?>(null, page?.uri, page?.rotation, page?.filter) {
         value = page?.let { withContext(Dispatchers.IO) { PageEditor.previewBase(context, it) } }
     }
-    val preview by produceState<ImageBitmap?>(base, page?.brightness, page?.contrast, page?.sharpen) {
+    val preview by produceState<ImageBitmap?>(null, base, page?.brightness, page?.contrast, page?.sharpen) {
         val bitmap = base
         value = when {
             bitmap == null -> null
