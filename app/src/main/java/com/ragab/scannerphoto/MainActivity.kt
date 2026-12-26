@@ -14,7 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.ragab.scannerphoto.data.OutputQuality
 import com.ragab.scannerphoto.data.PdfImport
+import com.ragab.scannerphoto.data.PdfPageSize
 import com.ragab.scannerphoto.data.Stamper
 import com.ragab.scannerphoto.data.ScanStore
 import com.ragab.scannerphoto.ui.AppTheme
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var cameraOpen by mutableStateOf(false)
     private var flash by mutableStateOf(FlashMode.OFF)
     private var preset by mutableStateOf(ToolPreset.PLAIN)
+    private var quality by mutableStateOf(OutputQuality.MEDIUM)
+    private var pageSize by mutableStateOf(PdfPageSize.A4)
 
     private var target = Target.SCAN
     private var cardFrontUri: Uri? = null
@@ -174,6 +178,10 @@ class MainActivity : ComponentActivity() {
                     onImportGallery = { galleryLauncher.launch("image/*") },
                     onFiles = { /* the files list is on the same screen */ },
                     onPdfFiles = { openPdfPicker() },
+                    quality = quality,
+                    pageSize = pageSize,
+                    onQualityChange = { quality = it },
+                    onPageSizeChange = { pageSize = it },
                     onStartPreset = { chosen ->
                         preset = chosen
                         if (chosen.card) openCamera(Target.CARD_FRONT) else openCamera(Target.SCAN)
@@ -284,11 +292,11 @@ class MainActivity : ComponentActivity() {
                 val bitmap = PageEditor.render(this, page) ?: return null
                 bitmaps.add(bitmap)
                 val jpeg = File(cacheDir, "page-${System.currentTimeMillis()}-$index.jpg")
-                if (!PageEditor.saveJpeg(bitmap, jpeg)) return null
+                if (!PageEditor.saveJpeg(bitmap, jpeg, quality.jpeg)) return null
                 uris.add(Uri.fromFile(jpeg))
             }
             val pdf = tempFile("import")
-            if (!PageEditor.buildPdf(bitmaps, pdf)) return null
+            if (!PageEditor.buildPdf(bitmaps, pdf, pageSize)) return null
             return pdf to uris
         } catch (t: Throwable) {
             return null

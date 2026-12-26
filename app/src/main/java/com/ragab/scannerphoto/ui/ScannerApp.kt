@@ -101,6 +101,8 @@ import com.ragab.scannerphoto.AdsBanner
 import com.ragab.scannerphoto.R
 import com.ragab.scannerphoto.data.Exporter
 import com.ragab.scannerphoto.data.ScanDoc
+import com.ragab.scannerphoto.data.OutputQuality
+import com.ragab.scannerphoto.data.PdfPageSize
 import com.ragab.scannerphoto.data.ScanStore
 import kotlinx.coroutines.launch
 import java.io.File
@@ -141,6 +143,10 @@ fun ScannerApp(
     onFiles: () -> Unit,
     onPdfFiles: () -> Unit,
     onStartPreset: (ToolPreset) -> Unit,
+    quality: OutputQuality,
+    pageSize: PdfPageSize,
+    onQualityChange: (OutputQuality) -> Unit,
+    onPageSizeChange: (PdfPageSize) -> Unit,
     onReviewChange: (List<PageEdit>) -> Unit,
     onReviewCancel: () -> Unit,
     onReviewAddMore: () -> Unit,
@@ -535,6 +541,20 @@ fun ScannerApp(
                                 )
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
+                        Text("الجودة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutputQuality.values().forEach { option ->
+                                Pill(option.label, quality == option) { onQualityChange(option) }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("مقاس الصفحة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PdfPageSize.values().forEach { option ->
+                                Pill(option.label, pageSize == option) { onPageSizeChange(option) }
+                            }
+                        }
                     }
                 },
                 confirmButton = {
@@ -542,6 +562,21 @@ fun ScannerApp(
                 }
             )
         }
+}
+
+@Composable
+private fun Pill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
 }
 
 @Composable
@@ -1218,8 +1253,8 @@ private fun RenameDialog(
 }
 
 private fun defaultName(): String {
-    val fmt = SimpleDateFormat("dd-MM-yyyy HH-mm", Locale.US)
-    return "مستند " + fmt.format(Date())
+    val fmt = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US)
+    return "Scan_" + fmt.format(Date())
 }
 
 private fun cardName(): String {

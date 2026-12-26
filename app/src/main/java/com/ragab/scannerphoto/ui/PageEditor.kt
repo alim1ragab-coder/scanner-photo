@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import java.io.File
+import com.ragab.scannerphoto.data.PdfPageSize
 import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.floor
@@ -962,21 +963,28 @@ object PageEditor {
         false
     }
 
-    fun buildPdf(pages: List<Bitmap>, outFile: File): Boolean {
+    fun buildPdf(pages: List<Bitmap>, outFile: File, pageSize: PdfPageSize = PdfPageSize.A4): Boolean {
         if (pages.isEmpty()) return false
         val doc = PdfDocument()
         return try {
             pages.forEachIndexed { index, bitmap ->
+                val pageW = if (pageSize == PdfPageSize.LETTER) 612 else PAGE_W
+                val pageH = when (pageSize) {
+                    PdfPageSize.LETTER -> 792
+                    PdfPageSize.FIT -> (pageW * bitmap.height.toFloat() / bitmap.width.toFloat()).toInt()
+                        .coerceAtLeast(MARGIN * 2 + 1)
+                    else -> PAGE_H
+                }
                 val page = doc.startPage(
-                    PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, index + 1).create()
+                    PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create()
                 )
-                val availableW = PAGE_W - MARGIN * 2
-                val availableH = PAGE_H - MARGIN * 2
+                val availableW = pageW - MARGIN * 2
+                val availableH = pageH - MARGIN * 2
                 val scale = minOf(availableW / bitmap.width.toFloat(), availableH / bitmap.height.toFloat())
                 val width = bitmap.width * scale
                 val height = bitmap.height * scale
-                val left = (PAGE_W - width) / 2f
-                val top = (PAGE_H - height) / 2f
+                val left = (pageW - width) / 2f
+                val top = (pageH - height) / 2f
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                 page.canvas.drawBitmap(bitmap, null, RectF(left, top, left + width, top + height), paint)
                 doc.finishPage(page)

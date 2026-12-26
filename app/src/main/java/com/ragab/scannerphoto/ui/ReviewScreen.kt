@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 import kotlin.math.min
@@ -84,6 +86,10 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipPath
 
 /**
  * The review step for imported photos: see the page, drag the four corners onto the paper,
@@ -146,6 +152,39 @@ fun ReviewScreen(
         onPagesChange(pages.toMutableList().also { it[safeIndex] = next })
     }
 
+    val scope = rememberCoroutineScope()
+    var cropHint by remember { mutableStateOf<String?>(null) }
+
+    fun rotatePage(delta: Int) {
+        page?.let { current ->
+            val next = ((current.rotation + delta) % 360 + 360) % 360
+            replace(current.with(rotation = next))
+        }
+    }
+
+    fun fullCrop() {
+        page?.let { replace(it.with(quad = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f))) }
+        cropHint = null
+    }
+
+    fun autoCrop() {
+        val current = page ?: return
+        scope.launch {
+            detecting = true
+            cropHint = "بندوّر على حدود الورقة…"
+            val detected = withContext(Dispatchers.IO) {
+                PageEditor.detectQuad(context, current.uri, current.rotation)
+            }
+            detecting = false
+            if (detected != null) {
+                replace(current.with(quad = detected))
+                cropHint = null
+            } else {
+                cropHint = "معرفناش نلاقي حدود واضحة. اسحب الأركان بنفسك."
+            }
+        }
+    }
+
     // Move a page to a new slot; the selected page follows it.
     fun movePage(from: Int, to: Int) {
         if (from == to || from !in pages.indices || to !in pages.indices) return
@@ -165,7 +204,7 @@ fun ReviewScreen(
                 Text("عدّل الصفحة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
                     (if (pages.size == 1) "اسحب الأركان على حدود الورقة" else "صفحة ${safeIndex + 1} من ${pages.size} · اسحب الأركان على حدود الورقة") +
-                        (if (detecting) " · بندوّر على الحدود…" else ""),
+                        (if (detecting) " · بندوّر على الحدود…" else "") + (cropHint?.let { " · $it" } ?: ""),
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -193,6 +232,35 @@ fun ReviewScreen(
             modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 14.dp),
             onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
         )
+
+        Spacer(Modifier.height(8.dp))
+
+        // The crop bar: apply, rotate both ways, detect the edges again, or take the whole frame.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1C1C1E))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF19C6A8))
+                    .clickable { onDone() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = "تم", tint = Color.White)
+            }
+            CropBarItem("↺", "يسار") { rotatePage(-90) }
+            CropBarItem("↻", "يمين") { rotatePage(90) }
+            CropBarItem("⛶", "القص التلقائي") { autoCrop() }
+            CropBarItem("▣", "القص الكامل") { fullCrop() }
+        }
 
         Spacer(Modifier.height(10.dp))
 
@@ -572,9 +640,11 @@ private fun CropCanvas(
 ) {
     var box by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
-    val handleRadius = with(density) { 10.dp.toPx() }
-    val touchRadius = with(density) { 34.dp.toPx() }
-    val ringWidth = with(density) { 2.5.dp.toPx() }
+    val handleSize = with(density) { 11.dp.toPx() }
+    val touchRadius = with(density) { 30.dp.toPx() }
+    val loupeRadius = with(density) { 55.dp.toPx() }
+    val lineWidth = with(density) { 2.dp.toPx() }
+    val teal = Color(0xFF19C6A8)
 
     val bitmapW = preview?.width ?: 1
     val bitmapH = preview?.height ?: 1
@@ -590,18 +660,27 @@ private fun CropCanvas(
     val centerX = box.width / 2f
     val centerY = box.height / 2f
 
-    // Zoom starts at fit and resets whenever a different page is loaded.
     var zoom by remember(preview) { mutableFloatStateOf(1f) }
     var pan by remember(preview) { mutableStateOf(Offset.Zero) }
 
     fun screenX(imageX: Float) = centerX + (left + imageX * fitW - centerX) * zoom + pan.x
     fun screenY(imageY: Float) = centerY + (top + imageY * fitH - centerY) * zoom + pan.y
-
     fun imageX(screen: Float) = ((screen - pan.x - centerX) / zoom + centerX - left) / fitW
     fun imageY(screen: Float) = ((screen - pan.y - centerY) / zoom + centerY - top) / fitH
 
-    fun pointX(i: Int) = screenX(quad[i * 2])
-    fun pointY(i: Int) = screenY(quad[i * 2 + 1])
+    fun handleX(i: Int): Float = if (i < 4) {
+        screenX(quad[i * 2])
+    } else {
+        val a = i - 4
+        screenX((quad[a * 2] + quad[((a + 1) % 4) * 2]) / 2f)
+    }
+
+    fun handleY(i: Int): Float = if (i < 4) {
+        screenY(quad[i * 2 + 1])
+    } else {
+        val a = i - 4
+        screenY((quad[a * 2 + 1] + quad[((a + 1) % 4) * 2 + 1]) / 2f)
+    }
 
     fun clampPan() {
         val maxX = (box.width * (zoom - 1f)) / 2f
@@ -617,8 +696,8 @@ private fun CropCanvas(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF2C2426))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF141414))
         ) {
             if (preview == null) {
                 Text(
@@ -631,7 +710,6 @@ private fun CropCanvas(
             }
         }
 
-        // One finger on a corner handle drags that corner; everything else pans and pinches.
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -640,9 +718,9 @@ private fun CropCanvas(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var grabbed = -1
                         var bestDistance = touchRadius
-                        for (i in 0 until 4) {
-                            val dx = down.position.x - pointX(i)
-                            val dy = down.position.y - pointY(i)
+                        for (i in 0 until 8) {
+                            val dx = down.position.x - handleX(i)
+                            val dy = down.position.y - handleY(i)
                             val distance = hypot(dx, dy)
                             if (distance <= bestDistance) {
                                 bestDistance = distance
@@ -652,14 +730,17 @@ private fun CropCanvas(
                         active = grabbed
                         if (grabbed >= 0) {
                             down.consume()
-                            var pointer = down.id
+                            val startQuad = latestQuad.copyOf()
+                            val startImageX = imageX(down.position.x)
+                            val startImageY = imageY(down.position.y)
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == pointer } ?: break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
                                 change.consume()
-                                if (fitW > 0f && fitH > 0f) {
-                                    val next = latestQuad.copyOf()
+                                if (fitW <= 0f || fitH <= 0f) continue
+                                val next = startQuad.copyOf()
+                                if (grabbed < 4) {
                                     var nx = imageX(change.position.x).coerceIn(0f, 1f)
                                     var ny = imageY(change.position.y).coerceIn(0f, 1f)
                                     when (grabbed) {
@@ -682,8 +763,19 @@ private fun CropCanvas(
                                     }
                                     next[grabbed * 2] = nx
                                     next[grabbed * 2 + 1] = ny
-                                    latestChange(next)
+                                } else {
+                                    // A midpoint drag slides the whole edge: both of its corners move together.
+                                    val edge = grabbed - 4
+                                    val dx = imageX(change.position.x) - startImageX
+                                    val dy = imageY(change.position.y) - startImageY
+                                    val a = edge
+                                    val b = (edge + 1) % 4
+                                    next[a * 2] = (startQuad[a * 2] + dx).coerceIn(0f, 1f)
+                                    next[a * 2 + 1] = (startQuad[a * 2 + 1] + dy).coerceIn(0f, 1f)
+                                    next[b * 2] = (startQuad[b * 2] + dx).coerceIn(0f, 1f)
+                                    next[b * 2 + 1] = (startQuad[b * 2 + 1] + dy).coerceIn(0f, 1f)
                                 }
+                                latestChange(next)
                             }
                         }
                         active = -1
@@ -731,29 +823,101 @@ private fun CropCanvas(
                 )
             }
 
-            val edge = Path().apply {
-                moveTo(pointX(0), pointY(0))
-                lineTo(pointX(1), pointY(1))
-                lineTo(pointX(2), pointY(2))
-                lineTo(pointX(3), pointY(3))
+            val outline = Path().apply {
+                moveTo(handleX(0), handleY(0))
+                lineTo(handleX(1), handleY(1))
+                lineTo(handleX(2), handleY(2))
+                lineTo(handleX(3), handleY(3))
                 close()
             }
-            drawPath(edge, Color(0x1A9D1923))
+            // A soft glow under a thin bright line, the way his reference draws the quad.
+            drawPath(outline, teal.copy(alpha = 0.20f), style = Stroke(width = lineWidth * 5f))
+            drawPath(outline, teal, style = Stroke(width = lineWidth))
 
-            for (i in 0 until 4) {
-                val a = Offset(pointX(i), pointY(i))
-                val b = Offset(pointX((i + 1) % 4), pointY((i + 1) % 4))
-                drawLine(Color(0xFF9D1923), a, b, strokeWidth = 5f, cap = StrokeCap.Round)
-                drawLine(Color(0xFFFFD9DB), a, b, strokeWidth = 2.5f, cap = StrokeCap.Round)
+            for (i in 0 until 8) {
+                val hx = handleX(i)
+                val hy = handleY(i)
+                val half = if (i == active) handleSize * 0.75f else handleSize * 0.6f
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.35f),
+                    topLeft = Offset(hx - half - 1.5f, hy - half - 1.5f),
+                    size = Size(half * 2f + 3f, half * 2f + 3f),
+                    cornerRadius = CornerRadius(3f)
+                )
+                drawRoundRect(
+                    color = teal,
+                    topLeft = Offset(hx - half, hy - half),
+                    size = Size(half * 2f, half * 2f),
+                    cornerRadius = CornerRadius(2.5f)
+                )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(hx - half, hy - half),
+                    size = Size(half * 2f, half * 2f),
+                    cornerRadius = CornerRadius(2.5f),
+                    style = Stroke(width = lineWidth)
+                )
             }
 
-            for (i in 0 until 4) {
-                val center = Offset(pointX(i), pointY(i))
-                val radius = if (i == active) handleRadius * 1.25f else handleRadius
-                drawCircle(Color.Black.copy(alpha = 0.22f), radius + 2.5f, center + Offset(0f, 1.5f))
-                drawCircle(Color.White, radius, center)
-                drawCircle(Color(0xFF9D1923), radius, center, style = Stroke(width = ringWidth))
+            // Loupe: the corner under his finger, magnified, so he can land it on the paper edge.
+            if (active >= 0) {
+                val hx = handleX(active)
+                val hy = handleY(active)
+                val margin = loupeRadius + 6f
+                val lx = hx.coerceIn(margin, (box.width - margin).coerceAtLeast(margin))
+                val ly = (hy - loupeRadius * 2.1f).coerceIn(margin, (box.height - margin).coerceAtLeast(margin))
+                val magnification = 2.4f
+                val shownW = (loupeRadius * 2f) / (fitScale * zoom * magnification)
+                val shownH = (loupeRadius * 2f) / (fitScale * zoom * magnification)
+                val imgCx = (if (active < 4) quad[active * 2] else (quad[(active - 4) * 2] + quad[((active - 3) % 4) * 2]) / 2f) * bitmapW
+                val imgCy = (if (active < 4) quad[active * 2 + 1] else (quad[(active - 4) * 2 + 1] + quad[((active - 3) % 4) * 2 + 1]) / 2f) * bitmapH
+                val srcX = (imgCx - shownW / 2f).coerceIn(0f, (bitmapW - shownW).coerceAtLeast(0f))
+                val srcY = (imgCy - shownH / 2f).coerceIn(0f, (bitmapH - shownH).coerceAtLeast(0f))
+                val clip = Path().apply {
+                    addOval(
+                        Rect(
+                            Offset(lx - loupeRadius, ly - loupeRadius),
+                            Offset(lx + loupeRadius, ly + loupeRadius)
+                        )
+                    )
+                }
+                clipPath(clip) {
+                    drawImage(
+                        image = image,
+                        srcOffset = IntOffset(srcX.toInt(), srcY.toInt()),
+                        srcSize = IntSize(shownW.toInt().coerceAtLeast(1), shownH.toInt().coerceAtLeast(1)),
+                        dstOffset = IntOffset((lx - loupeRadius).toInt(), (ly - loupeRadius).toInt()),
+                        dstSize = IntSize((loupeRadius * 2f).toInt(), (loupeRadius * 2f).toInt())
+                    )
+                }
+                drawCircle(Color.White, loupeRadius, Offset(lx, ly), style = Stroke(width = lineWidth * 1.6f))
+                drawLine(
+                    Color.White.copy(alpha = 0.85f),
+                    Offset(lx - loupeRadius * 0.32f, ly),
+                    Offset(lx + loupeRadius * 0.32f, ly),
+                    strokeWidth = lineWidth
+                )
+                drawLine(
+                    Color.White.copy(alpha = 0.85f),
+                    Offset(lx, ly - loupeRadius * 0.32f),
+                    Offset(lx, ly + loupeRadius * 0.32f),
+                    strokeWidth = lineWidth
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun CropBarItem(glyph: String, label: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(glyph, fontSize = 17.sp, color = Color.White)
+        Text(label, fontSize = 10.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
     }
 }
