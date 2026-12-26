@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -185,10 +184,11 @@ fun ScannerApp(
     var deleteTarget by remember { mutableStateOf<ScanDoc?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("home") }
+    var viewing by remember { mutableStateOf<ScanDoc?>(null) }
     var tab by remember { mutableStateOf("home") }
 
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(1450)
+        kotlinx.coroutines.delay(950)
         splashDone = true
     }
 
@@ -254,86 +254,56 @@ fun ScannerApp(
         version++
         onOutcomeHandled()
 
-        scope.launch {
-            if (keepCopy) {
-                val where = withContext(Dispatchers.IO) {
-                    when (outputFormat) {
-                        OutputFormat.PDF ->
-                            if (Exporter.exportToDownloads(context, file, fullName)) "Download/${Exporter.FOLDER}" else null
+        if (keepCopy) {
+            val where = when (outputFormat) {
+                OutputFormat.PDF ->
+                    if (Exporter.exportToDownloads(context, file, fullName)) "Download/${Exporter.FOLDER}" else null
 
-                        OutputFormat.IMAGES -> {
-                            var saved = 0
-                            scan.pages.forEachIndexed { i, uri ->
-                                val source = uri.path?.let { File(it) }
-                                if (source != null && source.exists()) {
-                                    val pageName = Exporter.sanitizeWith("$displayName ${i + 1}", ".jpg")
-                                    if (Exporter.exportImage(context, source, pageName) != null) saved++
-                                }
-                            }
-                            if (saved > 0) "Pictures/${Exporter.FOLDER} ($saved ${if (saved == 1) "صورة" else "صور"})" else null
-                        }
-
-                        OutputFormat.LONG -> {
-                            val bitmaps = scan.pages.mapNotNull { uri ->
-                                uri.path?.let { path -> android.graphics.BitmapFactory.decodeFile(path) }
-                            }
-                            val merged = PageEditor.mergeLong(bitmaps)
-                            bitmaps.forEach { it.recycle() }
-                            if (merged == null) {
-                                null
-                            } else {
-                                val out = File(context.cacheDir, "long-${System.currentTimeMillis()}.jpg")
-                                val written = PageEditor.saveJpeg(merged, out, 92)
-                                merged.recycle()
-                                val label = if (written) {
-                                    Exporter.exportImage(context, out, Exporter.sanitizeWith(displayName, ".jpg"))
-                                } else {
-                                    null
-                                }
-                                out.delete()
-                                if (label != null) "Pictures/${Exporter.FOLDER}" else null
-                            }
+                OutputFormat.IMAGES -> {
+                    var saved = 0
+                    scan.pages.forEachIndexed { i, uri ->
+                        val source = uri.path?.let { File(it) }
+                        if (source != null && source.exists()) {
+                            val pageName = Exporter.sanitizeWith("$displayName ${i + 1}", ".jpg")
+                            if (Exporter.exportImage(context, source, pageName) != null) saved++
                         }
                     }
+                    if (saved > 0) "Pictures/${Exporter.FOLDER} ($saved ${if (saved == 1) "صورة" else "صور"})" else null
                 }
-                if (where == null) {
-                    notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في مجلد ${Exporter.FOLDER}.")
-                } else {
-                    notify("اتحفظ في $where")
-                }
-            }
 
-            suspend fun shareCurrent() {
-                when (outputFormat) {
-                    OutputFormat.PDF -> Exporter.sharePdf(context, file, fullName)
-                    OutputFormat.IMAGES -> {
-                        val images = store.imagesFor(id)
-                        if (images.isNotEmpty()) Exporter.shareImages(context, images, displayName)
-                        else Exporter.sharePdf(context, file, fullName)
+                OutputFormat.LONG -> {
+                    val bitmaps = scan.pages.mapNotNull { uri ->
+                        uri.path?.let { path -> android.graphics.BitmapFactory.decodeFile(path) }
                     }
-                    OutputFormat.LONG -> {
-                        val longFile = withContext(Dispatchers.IO) {
-                            val bitmaps = store.imagesFor(id).mapNotNull { f ->
-                                android.graphics.BitmapFactory.decodeFile(f.absolutePath)
-                            }
-                            val merged = PageEditor.mergeLong(bitmaps)
-                            bitmaps.forEach { it.recycle() }
-                            if (merged == null) null else {
-                                val out = File(context.cacheDir, "long-${System.currentTimeMillis()}.jpg")
-                                val ok = PageEditor.saveJpeg(merged, out, 92)
-                                merged.recycle()
-                                if (ok) out else null
-                            }
+                    val merged = PageEditor.mergeLong(bitmaps)
+                    bitmaps.forEach { it.recycle() }
+                    if (merged == null) {
+                        null
+                    } else {
+                        val out = File(context.cacheDir, "long-${System.currentTimeMillis()}.jpg")
+                        val written = PageEditor.saveJpeg(merged, out, 92)
+                        merged.recycle()
+                        val label = if (written) {
+                            Exporter.exportImage(context, out, Exporter.sanitizeWith(displayName, ".jpg"))
+                        } else {
+                            null
                         }
-                        if (longFile != null) Exporter.shareImages(context, listOf(longFile), displayName)
-                        else Exporter.sharePdf(context, file, fullName)
+                        out.delete()
+                        if (label != null) "Pictures/${Exporter.FOLDER}" else null
                     }
                 }
             }
-
-            if (shareAfter) {
-                shareCurrent()
+            if (where == null) {
+                notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في مجلد ${Exporter.FOLDER}.")
             } else {
+                notify("اتحفظ في $where")
+            }
+        }
+
+        if (shareAfter) {
+            Exporter.sharePdf(context, file, fullName)
+        } else {
+            scope.launch {
                 val answer = snackbar.showSnackbar(
                     message = "تم حفظ «$displayName»",
                     actionLabel = "مشاركة",
@@ -341,7 +311,7 @@ fun ScannerApp(
                     duration = SnackbarDuration.Long
                 )
                 if (answer == SnackbarResult.ActionPerformed) {
-                    shareCurrent()
+                    Exporter.sharePdf(context, file, fullName)
                 }
             }
         }
@@ -375,7 +345,23 @@ fun ScannerApp(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             val scan = outcome
             val review = reviewPages
-            if (cameraOpen) {
+            val openDoc = viewing
+            if (openDoc != null) {
+                ViewerScreen(
+                    doc = openDoc,
+                    pages = store.imagesFor(openDoc.id),
+                    onClose = { viewing = null },
+                    onShare = { Exporter.sharePdf(context, store.fileFor(openDoc.id), openDoc.name + ".pdf") },
+                    onSaveCopy = {
+                        val ok = Exporter.exportToDownloads(context, store.fileFor(openDoc.id), openDoc.name + ".pdf")
+                        notify(if (ok) "اتنسخ في التنزيلات" else "مقدرناش ننسخ في التنزيلات")
+                    },
+                    onDelete = {
+                        viewing = null
+                        deleteTarget = openDoc
+                    }
+                )
+            } else if (cameraOpen) {
                 CameraScreen(
                     flash = flash,
                     title = cameraTitle,
@@ -397,10 +383,8 @@ fun ScannerApp(
                     onShootMore = onReviewShootMore,
                     onDone = { if (reviewDoneGate()) showFormatChooser = true }
                 )
-            } else if (scan != null) {
-                ResultScreen(
+            } else if (scan != null) {                ResultScreen(
                     outcome = scan,
-                    outputFormat = outputFormat,
                     onCancel = onOutcomeHandled,
                     onSave = { name, keepCopy, shareAfter ->
                         saveScan(scan, name, keepCopy, shareAfter)
@@ -415,11 +399,7 @@ fun ScannerApp(
                 LibraryScreen(
                     store = store,
                     docs = docs,
-                    onOpen = { doc ->
-                        if (!Exporter.openPdf(context, store.fileFor(doc.id))) {
-                            notify("مفيش تطبيق على الجهاز بيفتح PDF.")
-                        }
-                    },
+                    onOpen = { doc -> viewing = doc },
                     onShare = { doc -> Exporter.sharePdf(context, store.fileFor(doc.id), doc.name + ".pdf") },
                     onShareImages = { doc ->
                         val images = store.imagesFor(doc.id)
@@ -446,14 +426,7 @@ fun ScannerApp(
                             ToolAction.TIMESTAMP -> onStartPreset(ToolPreset.TIMESTAMP)
                             ToolAction.IMPORT_IMAGES -> onImportGallery()
                             ToolAction.IMPORT_FILES -> onPdfFiles()
-                            ToolAction.PDF_TO_IMAGES -> {
-                                outputFormat = OutputFormat.IMAGES
-                                onPdfFiles()
-                            }
-                            ToolAction.PDF_TO_LONG -> {
-                                outputFormat = OutputFormat.LONG
-                                onPdfFiles()
-                            }
+                            ToolAction.PDF_TO_IMAGES, ToolAction.PDF_TO_LONG -> onPdfFiles()
                             else -> notify("قريبًا: الأدوات دي في التحديث الجاي.")
                         }
                     }
@@ -465,11 +438,7 @@ fun ScannerApp(
                     onScan = onStartScan,
                     onScanCard = onStartCard,
                     onImportGallery = onImportGallery,
-                    onFiles = {
-                        tab = "library"
-                        screen = "library"
-                        onFiles()
-                    },
+                    onFiles = onFiles,
                     onPdfFiles = onPdfFiles,
                     hasImages = { id -> store.imagesFor(id).isNotEmpty() },
                     onShareImages = { doc ->
@@ -482,11 +451,7 @@ fun ScannerApp(
                     },
                     onAbout = { showAbout = true },
                     onSettings = { screen = "settings" },
-                    onOpen = { doc ->
-                        if (!Exporter.openPdf(context, store.fileFor(doc.id))) {
-                            notify("مفيش تطبيق على الجهاز بيفتح PDF.")
-                        }
-                    },
+                    onOpen = { doc -> viewing = doc },
                     onShare = { doc ->
                         Exporter.sharePdf(context, store.fileFor(doc.id), doc.name + ".pdf")
                     },
@@ -594,82 +559,6 @@ fun ScannerApp(
                 }
             )
         }
-
-    renameTarget?.let { target ->
-        RenameDialog(
-            initial = target.name,
-            onDismiss = { renameTarget = null },
-            onConfirm = { newName ->
-                val clean = Exporter.stripPdf(Exporter.sanitize(newName))
-                store.rename(target.id, clean)
-                version++
-                renameTarget = null
-                notify("اتغيّر الاسم لـ «$clean»")
-            }
-        )
-    }
-
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف الملف؟") },
-            text = {
-                Text(
-                    "هيتحذف «${target.name}» وصوره من التطبيق نهائيًا. متأكد؟",
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        store.delete(target.id)
-                        version++
-                        deleteTarget = null
-                        notify("اتحذف الملف")
-                    }
-                ) {
-                    Text("حذف", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") }
-            }
-        )
-    }
-
-    if (showAbout) {
-        AlertDialog(
-            onDismissRequest = { showAbout = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.app_icon),
-                        contentDescription = null,
-                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("Scan Photo Lite", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            "الإصدار ${versionName()}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            text = {
-                Text(
-                    "ماسح مستندات عربي سريع بيشتغل بالكامل على جهازك بدون حسابات وبدون رفع لأي سيرفر.\n\n" +
-                        "صوّر المستندات والبطاقات، عدّل الأركان، طبّق الفلاتر، واحفظ أو شارك كـ PDF أو صور.",
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showAbout = false }) { Text("تمام") }
-            }
-        )
-    }
 }
 
 @Composable
@@ -786,84 +675,64 @@ private fun HomeScreen(
 
 @Composable
 private fun SplashScreen() {
-    val entrance = remember { Animatable(0.84f) }
+    val entrance = remember { Animatable(0.86f) }
     val fade = remember { Animatable(0f) }
+    val sweep = remember { Animatable(0f) }
     val nameFade = remember { Animatable(0f) }
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "splashScan")
-    val beam by transition.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.92f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "beam"
-    )
     LaunchedEffect(Unit) {
         launch { entrance.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing)) }
-        launch { fade.animateTo(1f, tween(durationMillis = 320)) }
+        launch { fade.animateTo(1f, tween(durationMillis = 300)) }
         launch {
-            kotlinx.coroutines.delay(340)
-            nameFade.animateTo(1f, tween(durationMillis = 340))
+            kotlinx.coroutines.delay(320)
+            sweep.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+        }
+        launch {
+            kotlinx.coroutines.delay(400)
+            nameFade.animateTo(1f, tween(durationMillis = 300))
         }
     }
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Brand, BrandDeep))),
+        modifier = Modifier.fillMaxSize().background(Brand),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(144.dp)
+                    .size(132.dp)
                     .scale(entrance.value)
                     .alpha(fade.value)
-                    .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.35f))
-                    .clip(RoundedCornerShape(30.dp)),
+                    .clip(RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(R.drawable.app_icon),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(132.dp)
                 )
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val y = size.height * beam
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF19C6A8).copy(alpha = 0f),
-                                Color(0xFF19C6A8).copy(alpha = 0.30f),
-                                Color(0xFF19C6A8).copy(alpha = 0f)
-                            ),
-                            startY = (y - 34f).coerceAtLeast(0f),
-                            endY = (y + 34f).coerceAtMost(size.height)
+                // light sweep across the lens
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(46.dp)
+                        .offset(x = ((sweep.value * 2f - 1f) * 150f).dp)
+                        .graphicsLayer { rotationZ = 18f }
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0f),
+                                    Color.White.copy(alpha = 0.55f),
+                                    Color.White.copy(alpha = 0f)
+                                )
+                            )
                         )
-                    )
-                    drawLine(
-                        color = Color(0xFF5CF6DF),
-                        start = Offset(size.width * 0.10f, y),
-                        end = Offset(size.width * 0.90f, y),
-                        strokeWidth = 5f,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round
-                    )
-                }
+                )
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
-                "Scan Photo Lite",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                modifier = Modifier.alpha(nameFade.value)
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "ماسح المستندات الذكي",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                "ماسح المستندات",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.alpha(nameFade.value)
             )
@@ -881,15 +750,14 @@ private fun HomeHeader(onAbout: () -> Unit, onSettings: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .shadow(6.dp, RoundedCornerShape(14.dp))
                     .clip(RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(R.drawable.app_icon),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(40.dp)
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -936,128 +804,26 @@ private fun HomeHeader(onAbout: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun AnimatedScannerBanner() {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "heroScanner")
-    val progress by transition.animateFloat(
-        initialValue = 0.12f,
-        targetValue = 0.88f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "scanLine"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(10.dp, RoundedCornerShape(22.dp), ambientColor = Brand.copy(alpha = 0.25f))
-            .clip(RoundedCornerShape(22.dp))
-            .background(Brush.horizontalGradient(listOf(BrandDeep, Brand)))
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Canvas(modifier = Modifier.size(64.dp, 74.dp)) {
-            val pad = 8f
-            val docLeft = pad + 4f
-            val docTop = pad + 2f
-            val docW = size.width - (pad + 4f) * 2f
-            val docH = size.height - (pad + 2f) * 2f
-
-            // White document sheet
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(docLeft, docTop),
-                size = Size(docW, docH),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f)
-            )
-            // Subtle simulated document lines
-            val lineColor = Color(0xFFDCD3CF)
-            listOf(0.24f, 0.40f, 0.56f, 0.72f).forEachIndexed { idx, frac ->
-                val endFrac = if (idx == 3) 0.58f else 0.80f
-                drawLine(
-                    color = lineColor,
-                    start = Offset(docLeft + docW * 0.20f, docTop + docH * frac),
-                    end = Offset(docLeft + docW * endFrac, docTop + docH * frac),
-                    strokeWidth = 4f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
-            }
-            // Corner viewfinder brackets (pulsing)
-            val bCol = Color(0xFF5CF6DF).copy(alpha = pulse)
-            val bLen = 12f
-            val bw = 3.5f
-            val r = docLeft + docW + 6f
-            val l = docLeft - 6f
-            val t = docTop - 6f
-            val b = docTop + docH + 6f
-            // TL
-            drawLine(bCol, Offset(l, t), Offset(l + bLen, t), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(bCol, Offset(l, t), Offset(l, t + bLen), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            // TR
-            drawLine(bCol, Offset(r, t), Offset(r - bLen, t), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(bCol, Offset(r, t), Offset(r, t + bLen), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            // BL
-            drawLine(bCol, Offset(l, b), Offset(l + bLen, b), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(bCol, Offset(l, b), Offset(l, b - bLen), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            // BR
-            drawLine(bCol, Offset(r, b), Offset(r - bLen, b), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(bCol, Offset(r, b), Offset(r, b - bLen), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-
-            // Moving glowing laser line
-            val ly = docTop + docH * progress
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF19C6A8).copy(alpha = 0f),
-                        Color(0xFF19C6A8).copy(alpha = 0.35f),
-                        Color(0xFF19C6A8).copy(alpha = 0f)
-                    ),
-                    startY = (ly - 14f).coerceAtLeast(docTop),
-                    endY = (ly + 14f).coerceAtMost(docTop + docH)
-                ),
-                topLeft = Offset(docLeft, (ly - 14f).coerceAtLeast(docTop)),
-                size = Size(docW, 28f.coerceAtMost(docH))
-            )
-            drawLine(
-                color = Color(0xFF5CF6DF),
-                start = Offset(docLeft - 3f, ly),
-                end = Offset(docLeft + docW + 3f, ly),
-                strokeWidth = 3.5f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "امسح مستنداتك بسهولة",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "حوّل أوراقك وبطاقاتك إلى PDF أو صور واضحة في ثوانٍ وبدون إنترنت.",
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                color = Color.White.copy(alpha = 0.88f)
-            )
-        }
-    }
-}
-
-@Composable
 private fun Hero() {
-    AnimatedScannerBanner()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            "امسح مستنداتك بسهولة",
+            fontSize = 25.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "حوّل أوراقك إلى ملفات PDF بجودة عالية وفي ثوانٍ.",
+            fontSize = 12.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
 }
 
 @Composable
@@ -1316,7 +1082,6 @@ private fun DocRow(
 @Composable
 private fun ResultScreen(
     outcome: ScanOutcome,
-    outputFormat: OutputFormat,
     onCancel: () -> Unit,
     onSave: (String, Boolean, Boolean) -> Unit
 ) {
@@ -1357,21 +1122,28 @@ private fun ResultScreen(
                             .clip(RoundedCornerShape(10.dp))
                     )
                 } else {
+                    val preview = rememberPagePreview(outcome.pages.firstOrNull())
                     Box(
                         modifier = Modifier
-                            .size(width = 76.dp, height = 98.dp)
+                            .size(width = 116.dp, height = 150.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            outputFormat.label,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                        if (preview != null) {
+                            Image(
+                                bitmap = preview,
+                                contentDescription = "الصفحة",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                "بنجهّز المعاينة…",
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -1379,7 +1151,7 @@ private fun ResultScreen(
                     Text(pages(outcome.pageCount), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(7.dp))
                     Text(
-                        "اتحسّنت واتقصّت · ${outputFormat.label}",
+                        "اتحسّنت واتقصّت · PDF",
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1483,6 +1255,17 @@ private fun RenameDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
+}
+
+@Composable
+private fun rememberPagePreview(uri: android.net.Uri?): ImageBitmap? {
+    val context = LocalContext.current
+    val image by produceState<ImageBitmap?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            uri?.let { runCatching { PageEditor.load(context, it, 480)?.asImageBitmap() }.getOrNull() }
+        }
+    }
+    return image
 }
 
 private fun defaultName(): String = OutputMath.defaultName(Date())
@@ -1708,11 +1491,12 @@ private fun SettingsRow(
 private fun versionName(): String = com.ragab.scannerphoto.BuildConfig.VERSION_NAME
 
 
-/** The three tabs under every screen: home, every tool, and the saved-images library. */
+/** The four tabs under every screen: home, files, every tool, and the profile. */
 @Composable
 private fun BottomTabs(current: String, onSelect: (String) -> Unit) {
     val items = listOf(
         Triple("home", "الرئيسية", "home"),
+        Triple("home", "الملفات", "files"),
         Triple("tools", "جميع الأدوات", "tools"),
         Triple("library", "الصور المحفوظة", "library")
     )
@@ -1773,6 +1557,16 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTabGlyph(kind: 
                 style = stroke
             )
         }
+        "files" -> {
+            drawRoundRect(
+                tint,
+                topLeft = Offset(w * 0.10f, h * 0.26f),
+                size = Size(w * 0.80f, h * 0.54f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f),
+                style = stroke
+            )
+            drawLine(tint, Offset(w * 0.10f, h * 0.38f), Offset(w * 0.90f, h * 0.38f), w * 0.09f)
+        }
         "tools" -> {
             val box = w * 0.34f
             listOf(0.10f to 0.10f, 0.56f to 0.10f, 0.10f to 0.56f, 0.56f to 0.56f).forEach { (x, y) ->
@@ -1786,23 +1580,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTabGlyph(kind: 
             }
         }
         else -> {
-            // Photo/library stack icon
-            drawRoundRect(
-                tint,
-                topLeft = Offset(w * 0.12f, h * 0.24f),
-                size = Size(w * 0.76f, h * 0.60f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f),
-                style = stroke
-            )
-            drawCircle(tint, radius = w * 0.075f, center = Offset(w * 0.34f, h * 0.44f))
-            val mountain = Path().apply {
-                moveTo(w * 0.18f, h * 0.74f)
-                lineTo(w * 0.42f, h * 0.54f)
-                lineTo(w * 0.58f, h * 0.68f)
-                lineTo(w * 0.70f, h * 0.56f)
-                lineTo(w * 0.82f, h * 0.74f)
+            drawCircle(tint, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.32f), style = stroke)
+            val body = Path().apply {
+                moveTo(w * 0.18f, h * 0.88f)
+                cubicTo(w * 0.18f, h * 0.60f, w * 0.82f, h * 0.60f, w * 0.82f, h * 0.88f)
             }
-            drawPath(mountain, tint, style = stroke)
+            drawPath(body, tint, style = stroke)
         }
     }
 }

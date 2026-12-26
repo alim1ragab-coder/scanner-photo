@@ -89,6 +89,16 @@ class EdgeDetectorTest {
     }
 
     @Test
+    fun aBookCoverOnADeskIsDeclinedRatherThanGuessedWrong() {
+        // Ali's book: a printed cover with its own decorative border on a textured desk. The
+        // detector must not hand back a confident skewed quad - it declines and leaves the
+        // full frame, which he can drag himself.
+        val picture = load("book_cover.bin")
+        val quad = EdgeDetector.detect(picture.argb, picture.width, picture.height)
+        assertNull("the book cover must be declined, not cropped wrongly", quad)
+    }
+
+    @Test
     fun aBlankWallIsDeclinedRatherThanGuessed() {
         val picture = load("blank_wall.bin")
         assertNull(

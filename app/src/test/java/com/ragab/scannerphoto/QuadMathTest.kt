@@ -1,6 +1,8 @@
 package com.ragab.scannerphoto
 
+import com.ragab.scannerphoto.ui.CropMapping
 import com.ragab.scannerphoto.ui.QuadMath
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,5 +53,49 @@ class QuadMathTest {
         assertFalse("NaN corners must never reach the maths", QuadMath.isUsable(quad))
         val outOfRange = floatArrayOf(0.1f, 0.1f, 0.9f, 0.1f, 0.9f, 0.9f, 0.1f, 9f)
         assertFalse(QuadMath.isUsable(outOfRange))
+    }
+
+    // ---- the finger-to-photo mapping, which is what Ali says is inverted on his phone ----
+
+    @Test
+    fun aDragMovesTheCornerTheSameWayOnALetterboxedWidePhoto() {
+        // 4000x2000 photo in a 1080x1200 box: letterboxed vertically
+        val mapping = CropMapping(1080f, 1200f, 4000, 2000)
+        val before = 0.30f
+        val after = mapping.imageX(mapping.screenX(before) + 40f)
+        assertTrue("dragging right must move the crop right", after > before)
+        assertEquals(before + 40f / mapping.pixelsPerImageX, after, 0.0001f)
+    }
+
+    @Test
+    fun aDragMovesTheCornerTheSameWayOnALetterboxedTallPhoto() {
+        // 2000x4000 photo in a 1080x1200 box: letterboxed horizontally
+        val mapping = CropMapping(1080f, 1200f, 2000, 4000)
+        val before = 0.30f
+        val after = mapping.imageX(mapping.screenX(before) + 40f)
+        assertTrue("dragging right must move the crop right", after > before)
+        assertEquals(before + 40f / mapping.pixelsPerImageX, after, 0.0001f)
+    }
+
+    @Test
+    fun theMappingStillPointsTheRightWayAtThreeTimesZoom() {
+        val mapping = CropMapping(1080f, 1200f, 4000, 3000, zoom = 3f, panX = -120f, panY = 60f)
+        for (start in listOf(0.2f, 0.5f, 0.8f)) {
+            val afterX = mapping.imageX(mapping.screenX(start) + 25f)
+            val afterY = mapping.imageY(mapping.screenY(start) + 25f)
+            assertTrue("x must follow the finger at 3x", afterX > start)
+            assertTrue("y must follow the finger at 3x", afterY > start)
+            assertEquals(start + 25f / mapping.pixelsPerImageX, afterX, 0.0001f)
+            assertEquals(start + 25f / mapping.pixelsPerImageY, afterY, 0.0001f)
+        }
+    }
+
+    @Test
+    fun theMappingRoundTripsEverywhere() {
+        val mapping = CropMapping(1080f, 1200f, 3000, 4000, zoom = 2.5f, panX = 40f, panY = -30f)
+        for (value in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+            assertEquals(value, mapping.imageX(mapping.screenX(value)), 0.0001f)
+            assertEquals(value, mapping.imageY(mapping.screenY(value)), 0.0001f)
+        }
     }
 }

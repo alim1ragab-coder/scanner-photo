@@ -22,7 +22,10 @@ object EdgeDetector {
     private const val MIN_ANGLE = 55f
     private const val MAX_ANGLE = 125f
     private const val MIN_CONTRAST = 6f
-    private const val MIN_EDGE_STRENGTH = 8f
+    private const val MIN_EDGE_STRENGTH = 15f
+    private const val MIN_SAMPLE_STRENGTH = 6f
+    private const val MIN_SIDE_COVERAGE = 0.75f
+    private const val MIN_CORNER_STRENGTH = 10f
     // perspective changes the apparent ratio: a card at 30 degrees reads anywhere from ~1.35 to ~1.85
     private const val ASPECT_LOG_TOLERANCE = 0.36f
 
@@ -63,8 +66,13 @@ object EdgeDetector {
         if (area < MIN_AREA_FRACTION || area > MAX_AREA_FRACTION) return null
         if (!anglesSane(quad)) return null
         if (targetAspect > 0f && !aspectMatches(quad, w, h, targetAspect)) return null
-        // The candidate must actually have an edge along it, or it is noise with four corners.
-        if (boundaryStrength(blurred, w, h, quad) < MIN_EDGE_STRENGTH) return null
+        // The candidate must have a real edge along the whole of every side, and its corners
+        // must sit on real brightness changes. A book cover on a desk passes the loose test and
+        // fails this one, which is exactly what we want: no confident wrong quad.
+        val (strength, coverage) = boundaryProfile(blurred, w, h, quad)
+        if (strength < MIN_EDGE_STRENGTH) return null
+        if (coverage < MIN_SIDE_COVERAGE) return null
+        if (!cornersOnEdges(blurred, w, h, quad)) return null
         return quad
     }
 
@@ -238,14 +246,19 @@ object EdgeDetector {
         return kotlin.math.sqrt(variance / luma.size).toFloat()
     }
 
-    /** Mean brightness step across the quad's four sides: the paper edge, if there is one. */
-    private fun boundaryStrength(luma: IntArray, w: Int, h: Int, quad: FloatArray): Float {
+    /**
+     * How strong the brightness step is along the quad's sides: the mean over all samples, and
+     * the share of samples that clear a minimum. A real paper edge is strong along its whole
+     * length; a book cover's printed border is strong in places and flat in others.
+     */
+    private fun boundaryProfile(luma: IntArray, w: Int, h: Int, quad: FloatArray): Pair<Float, Float> {
         fun at(x: Float, y: Float): Int {
             val xi = x.toInt().coerceIn(0, w - 1)
             val yi = y.toInt().coerceIn(0, h - 1)
             return luma[yi * w + xi]
         }
         var total = 0f
+        var strong = 0
         var count = 0
         val step = 3f
         for (side in 0 until 4) {
@@ -265,11 +278,44 @@ object EdgeDetector {
                 val py = ay + dy * f
                 val inside = at(px - nx * step, py - ny * step)
                 val outside = at(px + nx * step, py + ny * step)
-                total += abs(inside - outside)
+                val diff = abs(inside - outside).toFloat()
+                total += diff
+                if (diff >= MIN_SAMPLE_STRENGTH) strong++
                 count++
             }
         }
-        return if (count == 0) 0f else total / count
+        if (count == 0) return 0f to 0f
+        return (total / count) to (strong.toFloat() / count)
+    }
+
+    /** Each corner has to sit on a real luminance change, not in the middle of a flat cover. */
+    private fun cornersOnEdges(luma: IntArray, w: Int, h: Int, quad: FloatArray): Boolean {
+        fun at(x: Float, y: Float): Int {
+            val xi = x.toInt().coerceIn(0, w - 1)
+            val yi = y.toInt().coerceIn(0, h - 1)
+            return luma[yi * w + xi]
+        }
+        var cx = 0f
+        var cy = 0f
+        for (i in 0 until 4) {
+            cx += quad[i * 2] / 4f
+            cy += quad[i * 2 + 1] / 4f
+        }
+        val step = 4f
+        for (i in 0 until 4) {
+            val px = quad[i * 2] * w
+            val py = quad[i * 2 + 1] * h
+            var dx = cx * w - px
+            var dy = cy * h - py
+            val length = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (length < 1f) return false
+            dx /= length
+            dy /= length
+            val inward = at(px + dx * step, py + dy * step)
+            val outward = at(px - dx * step, py - dy * step)
+            if (abs(inward - outward) < MIN_CORNER_STRENGTH) return false
+        }
+        return true
     }
 
     private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {
