@@ -108,6 +108,18 @@ class OutputMathTest {
     }
 
     @Test
+    fun aPicturePrintedAloneKeepsItsShapeOnThePage() {
+        // a long image: A4 wide, as tall as its own proportions make it
+        assertEquals(595 to 6800, OutputMath.imagePage(1400, 16000))
+        // a square picture gets a square page
+        assertEquals(595 to 595, OutputMath.imagePage(1000, 1000))
+        // a page-shaped picture lands back on A4
+        assertEquals(595 to 842, OutputMath.imagePage(1200, 1698))
+        // nonsense falls back to A4 rather than a zero-height page
+        assertEquals(595 to 842, OutputMath.imagePage(0, 0))
+    }
+
+    @Test
     fun bothSidesOfACardComeOutAtTheSizeOfTheCard() {
         val slots = OutputMath.cardSlots(2)
         assertEquals(2, slots.size)

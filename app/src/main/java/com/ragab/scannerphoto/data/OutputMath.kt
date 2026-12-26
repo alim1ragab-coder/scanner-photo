@@ -125,6 +125,16 @@ object OutputMath {
         return width to height.coerceAtLeast(1)
     }
 
+    /**
+     * The page for a picture printed on its own: A4 wide, as tall as the picture's own shape makes
+     * it. A long image then prints as one tall sheet instead of being cut into pages.
+     */
+    fun imagePage(imageW: Int, imageH: Int, width: Int = A4_W): Pair<Int, Int> {
+        if (imageW <= 0 || imageH <= 0) return width to A4_H
+        val height = (width * imageH.toFloat() / imageW.toFloat()).roundToInt()
+        return width to height.coerceIn(1, 14000)
+    }
+
     /** ISO/IEC 7810 ID-1, the size of a bank card, in PDF points: 85.60 x 53.98 mm. */
     const val CARD_W = 242.6f
     const val CARD_H = 153.1f

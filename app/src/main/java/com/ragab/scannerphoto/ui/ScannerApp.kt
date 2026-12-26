@@ -104,6 +104,7 @@ import com.ragab.scannerphoto.data.ScanDoc
 import com.ragab.scannerphoto.data.OutputMath
 import com.ragab.scannerphoto.data.OutputQuality
 import com.ragab.scannerphoto.data.PdfPageSize
+import com.ragab.scannerphoto.data.Printing
 import com.ragab.scannerphoto.data.ScanStore
 import kotlinx.coroutines.launch
 import java.io.File
@@ -287,6 +288,39 @@ fun ScannerApp(
     }
 
     /**
+     * Prints the finished document: the PDF as it was built, or the long image as one tall sheet.
+     * The print dialog is Android's own, so the app never talks to a printer and needs no
+     * permission for it.
+     */
+    fun printScan(scan: ScanOutcome, displayName: String) {
+        scope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                if (outputFormat == OutputFormat.LONG) {
+                    val files = scan.pages.mapNotNull { uri -> uri.path?.let { File(it) } }
+                    val merged = PageEditor.mergeLongFiles(context, files)
+                    if (merged == null) {
+                        null
+                    } else {
+                        val pdf = File(context.cacheDir, "print-${System.currentTimeMillis()}.pdf")
+                        val made = Printing.pdfForImage(merged, pdf)
+                        merged.recycle()
+                        if (made) pdf else null
+                    }
+                } else {
+                    scan.file
+                }
+            }
+            if (prepared == null) {
+                notify("مقدرناش نجهّز الملف للطباعة.")
+                return@launch
+            }
+            if (!Printing.printPdf(context, prepared, displayName)) {
+                notify("مقدرناش نفتح الطباعة.")
+            }
+        }
+    }
+
+    /**
      * Writes the finished scan away: the PDF and its page images inside the app, the optional
      * copy in Download/Pictures, and the share sheet. The copying, the long-image merge and the
      * JPEG encoding all run on the IO dispatcher, so a five-page scan cannot freeze the screen
@@ -420,6 +454,9 @@ fun ScannerApp(
                     onCancel = onOutcomeHandled,
                     onSave = { name, keepCopy, shareAfter ->
                         saveScan(scan, name, keepCopy, shareAfter)
+                    },
+                    onPrint = { name ->
+                        printScan(scan, Exporter.stripPdf(Exporter.sanitize(name)))
                     }
                 )
             } else if (screen == "settings") {
@@ -1115,7 +1152,8 @@ private fun DocRow(
 private fun ResultScreen(
     outcome: ScanOutcome,
     onCancel: () -> Unit,
-    onSave: (String, Boolean, Boolean) -> Unit
+    onSave: (String, Boolean, Boolean) -> Unit,
+    onPrint: (String) -> Unit
 ) {
     var name by remember { mutableStateOf(if (outcome.isCard) cardName() else defaultName()) }
     var keepCopy by remember { mutableStateOf(true) }
@@ -1256,6 +1294,14 @@ private fun ResultScreen(
             shape = RoundedCornerShape(16.dp)
         ) {
             Text("مشاركة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { onPrint(name) },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text("طباعة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(20.dp))
     }
