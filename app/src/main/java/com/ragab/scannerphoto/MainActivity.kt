@@ -32,6 +32,12 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
+    private companion object {
+        const val KEY_REVIEW = "review-pages"
+        const val KEY_ERROR = "review-error"
+    }
+
+
     private lateinit var store: ScanStore
 
     private var outcome by mutableStateOf<ScanOutcome?>(null)
@@ -99,8 +105,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val pages = reviewPages
+        if (pages != null) {
+            outState.putStringArrayList(KEY_REVIEW, ArrayList(pages.map { encodePage(it) }))
+        }
+        errorText?.let { outState.putString(KEY_ERROR, it) }
+    }
+
+    private fun encodePage(page: PageEdit): String = listOf(
+        page.uri.toString(),
+        page.rotation.toString(),
+        page.filter.name,
+        page.quad.joinToString(","),
+        page.brightness.toString(),
+        page.contrast.toString(),
+        page.sharpen.toString()
+    ).joinToString("|")
+
+    private fun decodePage(raw: String): PageEdit? = try {
+        val parts = raw.split("|")
+        val quad = parts[3].split(",").map { it.toFloat() }.toFloatArray()
+        if (quad.size != 8) {
+            null
+        } else {
+            PageEdit(
+                uri = Uri.parse(parts[0]),
+                rotation = parts[1].toInt(),
+                filter = PageFilter.valueOf(parts[2]),
+                quad = quad,
+                brightness = parts[4].toFloat(),
+                contrast = parts[5].toFloat(),
+                sharpen = parts[6].toFloat()
+            )
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Coming back after a rotation or a process kill: put his pages back instead of starting over.
+        savedInstanceState?.getStringArrayList(KEY_REVIEW)?.let { saved ->
+            val restored = saved.mapNotNull { decodePage(it) }
+            if (restored.isNotEmpty()) reviewPages = restored
+        }
+        savedInstanceState?.getString(KEY_ERROR)?.let { errorText = it }
         runCatching { Ads.start(this) }
         enableEdgeToEdge()
         store = ScanStore(applicationContext)
@@ -167,7 +218,7 @@ class MainActivity : ComponentActivity() {
         when (target) {
             Target.SCAN -> {
                 val picture = if (preset.stamp) Stamper.stamp(applicationContext, uri) ?: uri else uri
-                reviewPages = listOf(PageEdit(picture, filter = preset.filter ?: PageFilter.SMART))
+                reviewPages = listOf(PageEdit(picture, filter = preset.filter ?: PageFilter.PHOTO_SMART))
                 preset = ToolPreset.PLAIN
                 target = Target.SCAN
             }

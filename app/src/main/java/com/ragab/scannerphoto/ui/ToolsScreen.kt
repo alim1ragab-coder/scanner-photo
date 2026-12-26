@@ -63,11 +63,11 @@ enum class ToolAction {
  * null means the tool is not built yet and the screen shows «قريبًا».
  */
 enum class ToolPreset(val filter: PageFilter?, val stamp: Boolean = false, val card: Boolean = false) {
-    PLAIN(PageFilter.SMART),
+    PLAIN(PageFilter.PHOTO_SMART),
     WHITEBOARD(PageFilter.MAGIC),
     SLIDES(PageFilter.OUTLINE),
     BOOKS(PageFilter.LIGHTEN),
-    TIMESTAMP(PageFilter.SMART, stamp = true),
+    TIMESTAMP(PageFilter.PHOTO_SMART, stamp = true),
     CARD(PageFilter.SMART, card = true)
 }
 

@@ -56,7 +56,7 @@ enum class PageFilter(val label: String, val mode: PageMode) {
 class PageEdit(
     val uri: Uri,
     val rotation: Int = 0,
-    val filter: PageFilter = PageFilter.SMART,
+    val filter: PageFilter = PageFilter.PHOTO_SMART,
     val quad: FloatArray = initialQuad(),
     val brightness: Float = 0f,
     val contrast: Float = 0f,

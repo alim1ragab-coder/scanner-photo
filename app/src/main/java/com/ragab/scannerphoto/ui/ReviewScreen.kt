@@ -78,6 +78,12 @@ import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.DrawScope
 
 /**
  * The review step for imported photos: see the page, drag the four corners onto the paper,
@@ -572,18 +578,36 @@ private fun CropCanvas(
 
     val bitmapW = preview?.width ?: 1
     val bitmapH = preview?.height ?: 1
-    val scale = if (box.width == 0 || box.height == 0) {
+    val fitScale = if (box.width == 0 || box.height == 0) {
         1f
     } else {
         min(box.width.toFloat() / bitmapW, box.height.toFloat() / bitmapH)
     }
-    val fitW = bitmapW * scale
-    val fitH = bitmapH * scale
+    val fitW = bitmapW * fitScale
+    val fitH = bitmapH * fitScale
     val left = (box.width - fitW) / 2f
     val top = (box.height - fitH) / 2f
+    val centerX = box.width / 2f
+    val centerY = box.height / 2f
 
-    fun pointX(i: Int) = left + quad[i * 2] * fitW
-    fun pointY(i: Int) = top + quad[i * 2 + 1] * fitH
+    // Zoom starts at fit and resets whenever a different page is loaded.
+    var zoom by remember(preview) { mutableFloatStateOf(1f) }
+    var pan by remember(preview) { mutableStateOf(Offset.Zero) }
+
+    fun screenX(imageX: Float) = centerX + (left + imageX * fitW - centerX) * zoom + pan.x
+    fun screenY(imageY: Float) = centerY + (top + imageY * fitH - centerY) * zoom + pan.y
+
+    fun imageX(screen: Float) = ((screen - pan.x - centerX) / zoom + centerX - left) / fitW
+    fun imageY(screen: Float) = ((screen - pan.y - centerY) / zoom + centerY - top) / fitH
+
+    fun pointX(i: Int) = screenX(quad[i * 2])
+    fun pointY(i: Int) = screenY(quad[i * 2 + 1])
+
+    fun clampPan() {
+        val maxX = (box.width * (zoom - 1f)) / 2f
+        val maxY = (box.height * (zoom - 1f)) / 2f
+        pan = Offset(pan.x.coerceIn(-maxX, maxX), pan.y.coerceIn(-maxY, maxY))
+    }
 
     val latestQuad by rememberUpdatedState(quad)
     val latestChange by rememberUpdatedState(onQuadChange)
@@ -596,15 +620,7 @@ private fun CropCanvas(
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF2C2426))
         ) {
-            val image = preview
-            if (image != null) {
-                Image(
-                    bitmap = image,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
+            if (preview == null) {
                 Text(
                     "بنقرا الصورة…",
                     fontSize = 12.sp,
@@ -615,60 +631,105 @@ private fun CropCanvas(
             }
         }
 
+        // One finger on a corner handle drags that corner; everything else pans and pinches.
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(fitW, fitH) {
-                    detectDragGestures(
-                        onDragStart = { start ->
-                            var best = -1
-                            var bestDistance = touchRadius
-                            for (i in 0 until 4) {
-                                val dx = start.x - pointX(i)
-                                val dy = start.y - pointY(i)
-                                val distance = hypot(dx, dy)
-                                if (distance <= bestDistance) {
-                                    bestDistance = distance
-                                    best = i
+                .pointerInput(zoom, pan, fitW, fitH, box) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var grabbed = -1
+                        var bestDistance = touchRadius
+                        for (i in 0 until 4) {
+                            val dx = down.position.x - pointX(i)
+                            val dy = down.position.y - pointY(i)
+                            val distance = hypot(dx, dy)
+                            if (distance <= bestDistance) {
+                                bestDistance = distance
+                                grabbed = i
+                            }
+                        }
+                        active = grabbed
+                        if (grabbed >= 0) {
+                            down.consume()
+                            var pointer = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointer } ?: break
+                                if (!change.pressed) break
+                                change.consume()
+                                if (fitW > 0f && fitH > 0f) {
+                                    val next = latestQuad.copyOf()
+                                    var nx = imageX(change.position.x).coerceIn(0f, 1f)
+                                    var ny = imageY(change.position.y).coerceIn(0f, 1f)
+                                    when (grabbed) {
+                                        0 -> {
+                                            nx = nx.coerceAtMost(next[2] - 0.05f).coerceAtLeast(0f)
+                                            ny = ny.coerceAtMost(next[7] - 0.05f).coerceAtLeast(0f)
+                                        }
+                                        1 -> {
+                                            nx = nx.coerceAtLeast(next[0] + 0.05f).coerceAtMost(1f)
+                                            ny = ny.coerceAtMost(next[5] - 0.05f).coerceAtLeast(0f)
+                                        }
+                                        2 -> {
+                                            nx = nx.coerceAtLeast(next[6] + 0.05f).coerceAtMost(1f)
+                                            ny = ny.coerceAtLeast(next[3] + 0.05f).coerceAtMost(1f)
+                                        }
+                                        3 -> {
+                                            nx = nx.coerceAtMost(next[4] - 0.05f).coerceAtLeast(0f)
+                                            ny = ny.coerceAtLeast(next[1] + 0.05f).coerceAtMost(1f)
+                                        }
+                                    }
+                                    next[grabbed * 2] = nx
+                                    next[grabbed * 2 + 1] = ny
+                                    latestChange(next)
                                 }
                             }
-                            active = best
-                        },
-                        onDragEnd = { active = -1 },
-                        onDragCancel = { active = -1 },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            val i = active
-                            if (i < 0 || fitW <= 0f || fitH <= 0f) return@detectDragGestures
-                            val next = latestQuad.copyOf()
-                            var nx = ((change.position.x - left) / fitW).coerceIn(0f, 1f)
-                            var ny = ((change.position.y - top) / fitH).coerceIn(0f, 1f)
-                            when (i) {
-                                0 -> {
-                                    nx = nx.coerceAtMost(next[2] - 0.05f).coerceAtLeast(0f)
-                                    ny = ny.coerceAtMost(next[7] - 0.05f).coerceAtLeast(0f)
-                                }
-                                1 -> {
-                                    nx = nx.coerceAtLeast(next[0] + 0.05f).coerceAtMost(1f)
-                                    ny = ny.coerceAtMost(next[5] - 0.05f).coerceAtLeast(0f)
-                                }
-                                2 -> {
-                                    nx = nx.coerceAtLeast(next[6] + 0.05f).coerceAtMost(1f)
-                                    ny = ny.coerceAtLeast(next[3] + 0.05f).coerceAtMost(1f)
-                                }
-                                3 -> {
-                                    nx = nx.coerceAtMost(next[4] - 0.05f).coerceAtLeast(0f)
-                                    ny = ny.coerceAtLeast(next[1] + 0.05f).coerceAtMost(1f)
-                                }
+                        }
+                        active = -1
+                    }
+                }
+                .pointerInput(zoom, pan, box) {
+                    detectTransformGestures { _, panChange, zoomChange, _ ->
+                        if (active >= 0) return@detectTransformGestures
+                        val nextZoom = (zoom * zoomChange).coerceIn(1f, 6f)
+                        zoom = nextZoom
+                        pan = if (nextZoom <= 1.001f) Offset.Zero else pan + panChange
+                        clampPan()
+                    }
+                }
+                .pointerInput(preview, box) {
+                    detectTapGestures(
+                        onDoubleTap = { tap ->
+                            if (zoom > 1.05f) {
+                                zoom = 1f
+                                pan = Offset.Zero
+                            } else {
+                                val target = 2.5f
+                                zoom = target
+                                pan = Offset(
+                                    (centerX - tap.x) * (target - 1f),
+                                    (centerY - tap.y) * (target - 1f)
+                                )
+                                clampPan()
                             }
-                            next[i * 2] = nx
-                            next[i * 2 + 1] = ny
-                            latestChange(next)
                         }
                     )
                 }
         ) {
-            if (preview == null || fitW <= 0f || fitH <= 0f) return@Canvas
+            val image = preview
+            if (image == null || fitW <= 0f || fitH <= 0f) return@Canvas
+
+            withTransform({
+                scale(zoom, zoom, pivot = Offset(centerX, centerY))
+                translate(pan.x / zoom, pan.y / zoom)
+            }) {
+                drawImage(
+                    image = image,
+                    dstOffset = IntOffset(left.toInt(), top.toInt()),
+                    dstSize = IntSize(fitW.toInt(), fitH.toInt())
+                )
+            }
 
             val edge = Path().apply {
                 moveTo(pointX(0), pointY(0))
@@ -691,12 +752,7 @@ private fun CropCanvas(
                 val radius = if (i == active) handleRadius * 1.25f else handleRadius
                 drawCircle(Color.Black.copy(alpha = 0.22f), radius + 2.5f, center + Offset(0f, 1.5f))
                 drawCircle(Color.White, radius, center)
-                drawCircle(
-                    Color(0xFF9D1923),
-                    radius,
-                    center,
-                    style = Stroke(width = ringWidth)
-                )
+                drawCircle(Color(0xFF9D1923), radius, center, style = Stroke(width = ringWidth))
             }
         }
     }

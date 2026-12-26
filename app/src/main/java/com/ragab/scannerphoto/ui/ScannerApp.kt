@@ -8,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -296,6 +297,14 @@ fun ScannerApp(
                 }
             }
         }
+    }
+
+    // The system back button follows the screen, so it never drops his pages by surprise.
+    BackHandler(enabled = cameraOpen) { onCameraClose() }
+    BackHandler(enabled = !cameraOpen && reviewPages != null) { onReviewCancel() }
+    BackHandler(enabled = !cameraOpen && reviewPages == null && outcome == null && screen != "home") {
+        screen = "home"
+        tab = "home"
     }
 
     val showTabs = !cameraOpen && reviewPages == null && outcome == null
