@@ -8,6 +8,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -133,6 +139,7 @@ fun ScannerApp(
     onImportGallery: () -> Unit,
     onFiles: () -> Unit,
     onPdfFiles: () -> Unit,
+    onStartPreset: (ToolPreset) -> Unit,
     onReviewChange: (List<PageEdit>) -> Unit,
     onReviewCancel: () -> Unit,
     onReviewAddMore: () -> Unit,
@@ -159,6 +166,7 @@ fun ScannerApp(
     var deleteTarget by remember { mutableStateOf<ScanDoc?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("home") }
+    var tab by remember { mutableStateOf("home") }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(950)
@@ -290,9 +298,22 @@ fun ScannerApp(
         }
     }
 
+    val showTabs = !cameraOpen && reviewPages == null && outcome == null
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) }
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (showTabs) {
+                BottomTabs(current = tab, onSelect = { key ->
+                    tab = key
+                    screen = when (key) {
+                        "tools" -> "tools"
+                        "me" -> "settings"
+                        else -> "home"
+                    }
+                })
+            }
+        }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             val scan = outcome
@@ -328,6 +349,23 @@ fun ScannerApp(
                 SettingsScreen(
                     onBack = { screen = "home" },
                     onAbout = { showAbout = true }
+                )
+            } else if (screen == "tools") {
+                ToolsScreen(
+                    onTool = { tool ->
+                        when (tool) {
+                            ToolAction.PAGE -> onStartPreset(ToolPreset.PLAIN)
+                            ToolAction.ID_CARD -> onStartPreset(ToolPreset.CARD)
+                            ToolAction.WHITEBOARD -> onStartPreset(ToolPreset.WHITEBOARD)
+                            ToolAction.SLIDES -> onStartPreset(ToolPreset.SLIDES)
+                            ToolAction.BOOKS -> onStartPreset(ToolPreset.BOOKS)
+                            ToolAction.TIMESTAMP -> onStartPreset(ToolPreset.TIMESTAMP)
+                            ToolAction.IMPORT_IMAGES -> onImportGallery()
+                            ToolAction.IMPORT_FILES -> onPdfFiles()
+                            ToolAction.PDF_TO_IMAGES, ToolAction.PDF_TO_LONG -> onPdfFiles()
+                            else -> notify("قريبًا: الأدوات دي في التحديث الجاي.")
+                        }
+                    }
                 )
             } else {
                 HomeScreen(
@@ -1390,3 +1428,103 @@ private fun SettingsRow(
 }
 
 private fun versionName(): String = com.ragab.scannerphoto.BuildConfig.VERSION_NAME
+
+
+/** The four tabs under every screen: home, files, every tool, and the profile. */
+@Composable
+private fun BottomTabs(current: String, onSelect: (String) -> Unit) {
+    val items = listOf(
+        Triple("home", "الرئيسية", "home"),
+        Triple("home", "الملفات", "files"),
+        Triple("tools", "جميع الأدوات", "tools"),
+        Triple("settings", "أنا", "me")
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            items.forEach { (target, label, glyph) ->
+                val active = current == glyph
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelect(target) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val tint = if (active) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    Canvas(Modifier.size(22.dp)) { drawTabGlyph(glyph, tint) }
+                    Text(
+                        text = label,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTabGlyph(kind: String, tint: Color) {
+    val w = size.width
+    val h = size.height
+    val stroke = Stroke(width = w * 0.10f)
+    when (kind) {
+        "home" -> {
+            val roof = Path().apply {
+                moveTo(w * 0.10f, h * 0.50f)
+                lineTo(w * 0.50f, h * 0.14f)
+                lineTo(w * 0.90f, h * 0.50f)
+            }
+            drawPath(roof, tint, style = stroke)
+            drawRoundRect(
+                tint,
+                topLeft = Offset(w * 0.22f, h * 0.46f),
+                size = Size(w * 0.56f, h * 0.40f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.06f),
+                style = stroke
+            )
+        }
+        "files" -> {
+            drawRoundRect(
+                tint,
+                topLeft = Offset(w * 0.10f, h * 0.26f),
+                size = Size(w * 0.80f, h * 0.54f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f),
+                style = stroke
+            )
+            drawLine(tint, Offset(w * 0.10f, h * 0.38f), Offset(w * 0.90f, h * 0.38f), w * 0.09f)
+        }
+        "tools" -> {
+            val box = w * 0.34f
+            listOf(0.10f to 0.10f, 0.56f to 0.10f, 0.10f to 0.56f, 0.56f to 0.56f).forEach { (x, y) ->
+                drawRoundRect(
+                    tint,
+                    topLeft = Offset(w * x, h * y),
+                    size = Size(box, box),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.07f),
+                    style = stroke
+                )
+            }
+        }
+        else -> {
+            drawCircle(tint, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.32f), style = stroke)
+            val body = Path().apply {
+                moveTo(w * 0.18f, h * 0.88f)
+                cubicTo(w * 0.18f, h * 0.60f, w * 0.82f, h * 0.60f, w * 0.82f, h * 0.88f)
+            }
+            drawPath(body, tint, style = stroke)
+        }
+    }
+}

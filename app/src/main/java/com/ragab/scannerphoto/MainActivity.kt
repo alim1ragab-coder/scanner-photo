@@ -15,13 +15,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.ragab.scannerphoto.data.PdfImport
+import com.ragab.scannerphoto.data.Stamper
 import com.ragab.scannerphoto.data.ScanStore
 import com.ragab.scannerphoto.ui.AppTheme
 import com.ragab.scannerphoto.ui.FlashMode
 import com.ragab.scannerphoto.ui.PageEdit
 import com.ragab.scannerphoto.ui.PageEditor
+import com.ragab.scannerphoto.ui.PageFilter
 import com.ragab.scannerphoto.ui.ScanOutcome
 import com.ragab.scannerphoto.ui.ScannerApp
+import com.ragab.scannerphoto.ui.ToolPreset
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private var reviewBusy by mutableStateOf(false)
     private var cameraOpen by mutableStateOf(false)
     private var flash by mutableStateOf(FlashMode.OFF)
+    private var preset by mutableStateOf(ToolPreset.PLAIN)
 
     private var target = Target.SCAN
     private var cardFrontUri: Uri? = null
@@ -119,6 +123,10 @@ class MainActivity : ComponentActivity() {
                     onImportGallery = { galleryLauncher.launch("image/*") },
                     onFiles = { /* the files list is on the same screen */ },
                     onPdfFiles = { openPdfPicker() },
+                    onStartPreset = { chosen ->
+                        preset = chosen
+                        if (chosen.card) openCamera(Target.CARD_FRONT) else openCamera(Target.SCAN)
+                    },
                     onReviewChange = { reviewPages = it },
                     onReviewCancel = { reviewPages = null },
                     onReviewAddMore = { galleryLauncher.launch("image/*") },
@@ -158,7 +166,9 @@ class MainActivity : ComponentActivity() {
         cameraOpen = false
         when (target) {
             Target.SCAN -> {
-                reviewPages = listOf(PageEdit(uri))
+                val picture = if (preset.stamp) Stamper.stamp(applicationContext, uri) ?: uri else uri
+                reviewPages = listOf(PageEdit(picture, filter = preset.filter ?: PageFilter.SMART))
+                preset = ToolPreset.PLAIN
                 target = Target.SCAN
             }
 
