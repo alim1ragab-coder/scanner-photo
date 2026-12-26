@@ -102,6 +102,13 @@ import java.util.Date
 import java.util.Locale
 
 /** What ML Kit hands back when the scan flow finishes. */
+/** What the page leaves the app as: a PDF, the pages as pictures, or one long picture. */
+enum class OutputFormat(val label: String, val hint: String) {
+    PDF("PDF", "ملف واحد زي الأول"),
+    IMAGES("صور", "كل صفحة صورة، والمعرض يشوفها"),
+    LONG("صورة واحدة طويلة", "الصفحات فوق بعض في صورة واحدة")
+}
+
 data class ScanOutcome(
     val file: File,
     val pageCount: Int,
@@ -175,6 +182,9 @@ fun ScannerApp(
         scope.launch { snackbar.showSnackbar(message) }
     }
 
+    var outputFormat by remember { mutableStateOf(OutputFormat.PDF) }
+    var showFormatChooser by remember { mutableStateOf(false) }
+
     fun saveScan(scan: ScanOutcome, rawName: String, keepCopy: Boolean, shareAfter: Boolean) {
         val id = store.newId()
         val file = store.fileFor(id)
@@ -218,8 +228,49 @@ fun ScannerApp(
         onOutcomeHandled()
 
         if (keepCopy) {
-            val exported = Exporter.exportToDownloads(context, file, fullName)
-            if (!exported) notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في التنزيلات.")
+            val where = when (outputFormat) {
+                OutputFormat.PDF ->
+                    if (Exporter.exportToDownloads(context, file, fullName)) "Download/${Exporter.FOLDER}" else null
+
+                OutputFormat.IMAGES -> {
+                    var saved = 0
+                    scan.pages.forEachIndexed { i, uri ->
+                        val source = uri.path?.let { File(it) }
+                        if (source != null && source.exists()) {
+                            val pageName = Exporter.sanitizeWith("$displayName ${i + 1}", ".jpg")
+                            if (Exporter.exportImage(context, source, pageName) != null) saved++
+                        }
+                    }
+                    if (saved > 0) "Pictures/${Exporter.FOLDER} ($saved ${if (saved == 1) "صورة" else "صور"})" else null
+                }
+
+                OutputFormat.LONG -> {
+                    val bitmaps = scan.pages.mapNotNull { uri ->
+                        uri.path?.let { path -> android.graphics.BitmapFactory.decodeFile(path) }
+                    }
+                    val merged = PageEditor.mergeLong(bitmaps)
+                    bitmaps.forEach { it.recycle() }
+                    if (merged == null) {
+                        null
+                    } else {
+                        val out = File(context.cacheDir, "long-${System.currentTimeMillis()}.jpg")
+                        val written = PageEditor.saveJpeg(merged, out, 92)
+                        merged.recycle()
+                        val label = if (written) {
+                            Exporter.exportImage(context, out, Exporter.sanitizeWith(displayName, ".jpg"))
+                        } else {
+                            null
+                        }
+                        out.delete()
+                        if (label != null) "Pictures/${Exporter.FOLDER}" else null
+                    }
+                }
+            }
+            if (where == null) {
+                notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في مجلد ${Exporter.FOLDER}.")
+            } else {
+                notify("اتحفظ في $where")
+            }
         }
 
         if (shareAfter) {
@@ -264,7 +315,7 @@ fun ScannerApp(
                     onCancel = onReviewCancel,
                     onAddMore = onReviewAddMore,
                     onShootMore = onReviewShootMore,
-                    onDone = onReviewDone
+                    onDone = { showFormatChooser = true }
                 )
             } else if (scan != null) {                ResultScreen(
                     outcome = scan,
@@ -398,6 +449,47 @@ fun ScannerApp(
                 TextButton(onClick = { showAbout = false }) { Text("تمام") }
             }
         )
+
+        if (showFormatChooser) {
+            AlertDialog(
+                onDismissRequest = { showFormatChooser = false },
+                title = { Text("تحب الملف يطلع إيه؟") },
+                text = {
+                    Column {
+                        OutputFormat.values().forEach { format ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        outputFormat = format
+                                        showFormatChooser = false
+                                        onReviewDone()
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    format.label,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    format.hint,
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showFormatChooser = false }) { Text("إلغاء") }
+                }
+            )
+        }
     }
 }
 
