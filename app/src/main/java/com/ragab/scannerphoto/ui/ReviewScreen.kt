@@ -122,13 +122,15 @@ fun ReviewScreen(
     var step by remember { mutableStateOf(ReviewStep.CROP) }
     var adjustOpen by remember { mutableStateOf(false) }
 
+    // The crop step draws the uncropped page, so a drag must not re-render anything: the quad
+    // is deliberately not a key here. Only the filter step renders the cropped result.
     val base by produceState<android.graphics.Bitmap?>(
         null,
         step,
         page?.uri,
         page?.rotation,
         page?.filter,
-        page?.quad?.contentHashCode()
+        if (step == ReviewStep.FILTER) page?.quad?.contentHashCode() else 0
     ) {
         value = page?.let { current ->
             withContext(Dispatchers.IO) {

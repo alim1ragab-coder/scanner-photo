@@ -189,17 +189,19 @@ object PageEditor {
 
     /** Rotated, cropped, filtered bitmap: what the full-screen filter step draws. */
     fun previewCropped(context: Context, page: PageEdit, maxSide: Int = 1280): Bitmap? {
+        if (!QuadMath.isUsable(page.quad)) return null
         val loaded = load(context, page.uri, maxSide) ?: return null
         val rotated = rotate(loaded, page.rotation)
-        val cropped = warp(rotated, page.quad)
+        val cropped = warp(rotated, page.quad) ?: return null
         return filter(cropped, page.filter)
     }
 
     /** Full-size page, ready to print. */
     fun render(context: Context, page: PageEdit): Bitmap? {
+        if (!QuadMath.isUsable(page.quad)) return null
         val loaded = load(context, page.uri, MAX_SIDE) ?: return null
         val rotated = rotate(loaded, page.rotation)
-        val cropped = warp(rotated, page.quad)
+        val cropped = warp(rotated, page.quad) ?: return null
         val filtered = filter(cropped, page.filter)
         return adjust(filtered, page.brightness, page.contrast, page.sharpen)
     }
@@ -217,8 +219,11 @@ object PageEditor {
      * Maps the crop quadrilateral onto a straight rectangle, so a photo taken at an angle
      * comes out like a flat page. No crop = the bitmap is returned untouched.
      */
-    private fun warp(src: Bitmap, quad: FloatArray): Bitmap {
+    private fun warp(src: Bitmap, quad: FloatArray): Bitmap? {
         if (isFullQuad(quad)) return src
+        // A degenerate quad (a corner dragged past its opposite, two corners on one point, a
+        // handle at the frame edge) would ask for a zero-size bitmap and throw. Refuse it.
+        if (!QuadMath.isUsable(quad)) return null
         val w = src.width.toFloat()
         val h = src.height.toFloat()
         val x0 = quad[0] * w
@@ -275,7 +280,7 @@ object PageEditor {
         }
         val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         bitmap.setPixels(out, 0, outW, 0, 0, outW, outH)
-        if (src != bitmap) src.recycle()
+        // The caller owns src: recycling it here is what killed the preview after a drag.
         return bitmap
     }
 
