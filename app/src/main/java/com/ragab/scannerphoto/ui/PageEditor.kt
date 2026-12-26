@@ -108,26 +108,58 @@ object PageEditor {
     private const val PAGE_H = 842
     private const val MARGIN = 22f
 
-    fun load(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
+    /**
+     * Decodes a picked image at the smallest power-of-two subsample that still leaves [maxSide]
+     * on its longest side, then scales it to exactly that. Returns null when the file cannot be
+     * read at all, so a corrupt image becomes a message instead of a crash, and halves again if
+     * a very large photo still cannot be allocated at the first sample.
+     */
+    fun load(context: Context, uri: Uri, maxSide: Int): Bitmap? {
+        val size = boundsOf(context, uri) ?: return null
+        var sample = OutputMath.decodeSample(size.first, size.second, maxSide)
+        while (true) {
+            val decoded = try {
+                decodeAt(context, uri, sample)
+            } catch (o: OutOfMemoryError) {
+                null
+            } catch (t: Throwable) {
+                return null
+            }
+            if (decoded == null) {
+                if (sample < 16) {
+                    sample *= 2
+                    continue
+                }
+                return null
+            }
+            return try {
+                shrink(applyExif(context, uri, decoded), maxSide)
+            } catch (t: Throwable) {
+                decoded
+            }
+        }
+    }
+
+    /** Width and height as the file declares them, without decoding a single pixel. */
+    fun boundsOf(context: Context, uri: Uri): Pair<Int, Int>? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        while (bounds.outWidth > 0 && bounds.outWidth / (sample * 2) >= maxSide &&
-            bounds.outHeight / (sample * 2) >= maxSide
-        ) {
-            sample *= 2
-        }
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+    } catch (t: Throwable) {
+        null
+    }
+
+    /** True when the file is an image we can open at all. */
+    fun isReadable(context: Context, uri: Uri): Boolean = boundsOf(context, uri) != null
+
+    private fun decodeAt(context: Context, uri: Uri, sample: Int): Bitmap? {
         val options = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val decoded = context.contentResolver.openInputStream(uri)
-            ?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: return null
-        val oriented = applyExif(context, uri, decoded)
-        shrink(oriented, maxSide)
-    } catch (t: Throwable) {
-        null
+        return context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        }
     }
 
     private fun applyExif(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
@@ -1015,6 +1047,51 @@ object PageEditor {
         return out
     }
 
+    /**
+     * A long image straight from the page files: the sizes are read first, the strip is sized
+     * once, then each page is decoded at the size it will be drawn at and dropped again. The old
+     * version decoded every page at full size at once, which is how a long document ran a phone
+     * out of memory.
+     */
+    fun mergeLongFiles(context: Context, pages: List<File>, gap: Int = 12): Bitmap? {
+        if (pages.isEmpty()) return null
+        val widths = IntArray(pages.size)
+        val heights = IntArray(pages.size)
+        pages.forEachIndexed { index, file ->
+            val size = boundsOf(context, Uri.fromFile(file)) ?: return null
+            widths[index] = size.first
+            heights[index] = size.second
+        }
+        val layout = OutputMath.longLayout(widths, heights, gap) ?: return null
+        val out = try {
+            Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+        } catch (o: OutOfMemoryError) {
+            return null
+        } catch (t: Throwable) {
+            return null
+        }
+        val canvas = Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        var y = 0f
+        pages.forEachIndexed { index, file ->
+            val target = maxOf(layout.width, layout.rows[index])
+            val bitmap = load(context, Uri.fromFile(file), target)
+            if (bitmap == null) {
+                out.recycle()
+                return null
+            }
+            try {
+                val bottom = y + layout.rows[index]
+                canvas.drawBitmap(bitmap, null, RectF(0f, y, layout.width.toFloat(), bottom), paint)
+                y = bottom + layout.gap
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        return out
+    }
+
     // ---- output -----------------------------------------------------------
 
     fun saveJpeg(bitmap: Bitmap, out: File, quality: Int = 88): Boolean = try {
@@ -1026,28 +1103,48 @@ object PageEditor {
         false
     }
 
+    /**
+     * Draws one page into an open document. The caller keeps the bitmap and may recycle it right
+     * after, which is what lets a long export hold one page in memory instead of all of them.
+     */
+    fun addPdfPage(doc: PdfDocument, bitmap: Bitmap, pageSize: PdfPageSize, number: Int): Boolean = try {
+        val (pageW, pageH) = OutputMath.pdfPage(pageSize, bitmap.width, bitmap.height)
+        val page = doc.startPage(
+            PdfDocument.PageInfo.Builder(pageW, pageH, number).create()
+        )
+        val availableW = pageW - MARGIN * 2
+        val availableH = pageH - MARGIN * 2
+        val scale = minOf(availableW / bitmap.width.toFloat(), availableH / bitmap.height.toFloat())
+        val width = bitmap.width * scale
+        val height = bitmap.height * scale
+        val left = (pageW - width) / 2f
+        val top = (pageH - height) / 2f
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        page.canvas.drawBitmap(bitmap, null, RectF(left, top, left + width, top + height), paint)
+        doc.finishPage(page)
+        true
+    } catch (t: Throwable) {
+        false
+    }
+
+    fun writePdf(doc: PdfDocument, outFile: File): Boolean = try {
+        outFile.outputStream().use { doc.writeTo(it) }
+        outFile.exists() && outFile.length() > 0L
+    } catch (t: Throwable) {
+        false
+    }
+
     fun buildPdf(pages: List<Bitmap>, outFile: File, pageSize: PdfPageSize = PdfPageSize.A4): Boolean {
         if (pages.isEmpty()) return false
         val doc = PdfDocument()
         return try {
-            pages.forEachIndexed { index, bitmap ->
-                val (pageW, pageH) = OutputMath.pdfPage(pageSize, bitmap.width, bitmap.height)
-                val page = doc.startPage(
-                    PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create()
-                )
-                val availableW = pageW - MARGIN * 2
-                val availableH = pageH - MARGIN * 2
-                val scale = minOf(availableW / bitmap.width.toFloat(), availableH / bitmap.height.toFloat())
-                val width = bitmap.width * scale
-                val height = bitmap.height * scale
-                val left = (pageW - width) / 2f
-                val top = (pageH - height) / 2f
-                val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-                page.canvas.drawBitmap(bitmap, null, RectF(left, top, left + width, top + height), paint)
-                doc.finishPage(page)
+            var index = 0
+            var ok = true
+            while (index < pages.size && ok) {
+                ok = addPdfPage(doc, pages[index], pageSize, index + 1)
+                index++
             }
-            outFile.outputStream().use { doc.writeTo(it) }
-            outFile.exists() && outFile.length() > 0L
+            ok && writePdf(doc, outFile)
         } catch (t: Throwable) {
             false
         } finally {

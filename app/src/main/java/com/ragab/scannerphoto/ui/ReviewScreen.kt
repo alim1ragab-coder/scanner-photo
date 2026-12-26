@@ -124,6 +124,8 @@ fun ReviewScreen(
     // then moves straight to the full-screen FILTER preview -> Next (front/both or save).
     var step by remember { mutableStateOf(ReviewStep.CROP) }
     var adjustOpen by remember { mutableStateOf(false) }
+    // A file we cannot decode at all: the screen says so instead of spinning forever.
+    var unreadable by remember { mutableStateOf(false) }
 
     // The crop step draws the uncropped page, so a drag must not re-render anything: the quad
     // is deliberately not a key here. Only the filter step renders the cropped result.
@@ -135,15 +137,22 @@ fun ReviewScreen(
         page?.filter,
         if (step == ReviewStep.FILTER) page?.quad?.contentHashCode() else 0
     ) {
-        value = page?.let { current ->
-            withContext(Dispatchers.IO) {
-                if (step == ReviewStep.CROP) {
-                    PageEditor.previewBase(context, current)
-                } else {
-                    PageEditor.previewCropped(context, current)
-                }
+        val current = page
+        if (current == null) {
+            value = null
+            return@produceState
+        }
+        val bitmap = withContext(Dispatchers.IO) {
+            if (step == ReviewStep.CROP) {
+                PageEditor.previewBase(context, current)
+            } else {
+                PageEditor.previewCropped(context, current)
             }
         }
+        unreadable = bitmap == null && !withContext(Dispatchers.IO) {
+            PageEditor.isReadable(context, current.uri)
+        }
+        value = bitmap
     }
     val preview by produceState<ImageBitmap?>(null, base, page?.brightness, page?.contrast, page?.sharpen) {
         val bitmap = base
@@ -239,6 +248,7 @@ fun ReviewScreen(
             CropCanvas(
                 preview = preview,
                 quad = page?.quad ?: PageEdit.initialQuad(),
+                unreadable = unreadable,
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
                 onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
             )
@@ -373,6 +383,26 @@ fun ReviewScreen(
                         .fillMaxSize()
                         .clip(RoundedCornerShape(14.dp))
                 )
+            } else if (unreadable) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                ) {
+                    Text(
+                        "مش قادرين نفتح الصورة دي",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "الملف تالف أو مش صورة. احذف الصفحة وجرّب صورة تانية.",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.75f),
+                        textAlign = TextAlign.Center
+                    )
+                }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(
@@ -644,6 +674,7 @@ private fun PageThumb(
 private fun CropCanvas(
     preview: ImageBitmap?,
     quad: FloatArray,
+    unreadable: Boolean = false,
     modifier: Modifier = Modifier,
     onQuadChange: (FloatArray) -> Unit
 ) {
@@ -703,11 +734,15 @@ private fun CropCanvas(
         ) {
             if (preview == null) {
                 Text(
-                    "بنقرا الصورة…",
+                    if (unreadable) {
+                        "مش قادرين نفتح الصورة دي. احذف الصفحة وجرّب صورة تانية."
+                    } else {
+                        "بنقرا الصورة…"
+                    },
                     fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center)
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
                 )
             }
         }

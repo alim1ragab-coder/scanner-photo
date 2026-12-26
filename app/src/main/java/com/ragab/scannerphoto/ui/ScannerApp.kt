@@ -212,9 +212,10 @@ fun ScannerApp(
     var outputFormat by remember { mutableStateOf(OutputFormat.PDF) }
     var showFormatChooser by remember { mutableStateOf(false) }
 
-    fun saveScan(scan: ScanOutcome, rawName: String, keepCopy: Boolean, shareAfter: Boolean) {
-        val id = store.newId()
-        val file = store.fileFor(id)
+    var saving by remember { mutableStateOf(false) }
+
+    /** Copies the finished scan into the app's own storage, its pages included. */
+    fun keepScan(scan: ScanOutcome, file: File, id: String): Boolean {
         val copied = try {
             scan.file.inputStream().use { input ->
                 file.outputStream().use { output -> input.copyTo(output) }
@@ -223,6 +224,10 @@ fun ScannerApp(
             file.exists() && file.length() > 0L
         } catch (t: Throwable) {
             false
+        }
+        if (!copied) {
+            file.delete()
+            return false
         }
         // Keep every page as an image too, so the file can be shared as pictures.
         scan.pages.forEachIndexed { index, uri ->
@@ -235,75 +240,101 @@ fun ScannerApp(
                 target.delete()
             }
         }
-        if (!copied) {
-            file.delete()
-            notify("مقدرناش نحفظ الملف. جرّب تاني.")
-            return
+        return true
+    }
+
+    /** The copy the user can see in a file manager, or null when it could not be written. */
+    fun copyOut(
+        scan: ScanOutcome,
+        file: File,
+        fullName: String,
+        displayName: String,
+        format: OutputFormat
+    ): String? = when (format) {
+        OutputFormat.PDF ->
+            if (Exporter.exportToDownloads(context, file, fullName)) "Download/${Exporter.FOLDER}" else null
+
+        OutputFormat.IMAGES -> {
+            var saved = 0
+            scan.pages.forEachIndexed { i, uri ->
+                val source = uri.path?.let { File(it) }
+                if (source != null && source.exists()) {
+                    val pageName = Exporter.sanitizeWith("$displayName ${i + 1}", ".jpg")
+                    if (Exporter.exportImage(context, source, pageName) != null) saved++
+                }
+            }
+            if (saved > 0) "Pictures/${Exporter.FOLDER} ($saved ${if (saved == 1) "صورة" else "صور"})" else null
         }
+
+        OutputFormat.LONG -> {
+            val files = scan.pages.mapNotNull { uri -> uri.path?.let { File(it) } }
+            val merged = PageEditor.mergeLongFiles(context, files)
+            if (merged == null) {
+                null
+            } else {
+                val out = File(context.cacheDir, "long-${System.currentTimeMillis()}.jpg")
+                val written = PageEditor.saveJpeg(merged, out, 92)
+                merged.recycle()
+                val label = if (written) {
+                    Exporter.exportImage(context, out, Exporter.sanitizeWith(displayName, ".jpg"))
+                } else {
+                    null
+                }
+                out.delete()
+                if (label != null) "Pictures/${Exporter.FOLDER}" else null
+            }
+        }
+    }
+
+    /**
+     * Writes the finished scan away: the PDF and its page images inside the app, the optional
+     * copy in Download/Pictures, and the share sheet. The copying, the long-image merge and the
+     * JPEG encoding all run on the IO dispatcher, so a five-page scan cannot freeze the screen
+     * while it is being written, and a second tap while that is happening is ignored.
+     */
+    fun saveScan(scan: ScanOutcome, rawName: String, keepCopy: Boolean, shareAfter: Boolean) {
+        if (saving) return
+        saving = true
+        val id = store.newId()
+        val file = store.fileFor(id)
         val fullName = Exporter.sanitize(rawName)
         val displayName = Exporter.stripPdf(fullName)
-        store.add(
-            ScanDoc(
-                id = id,
-                name = displayName,
-                createdAt = System.currentTimeMillis(),
-                pageCount = scan.pageCount,
-                sizeBytes = file.length()
+        val format = outputFormat
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                when {
+                    !keepScan(scan, file, id) -> SaveOutcome(false, null)
+                    !keepCopy -> SaveOutcome(true, null)
+                    else -> SaveOutcome(true, copyOut(scan, file, fullName, displayName, format))
+                }
+            }
+            saving = false
+            if (!saved.ok) {
+                notify("مقدرناش نحفظ الملف. جرّب تاني.")
+                return@launch
+            }
+            store.add(
+                ScanDoc(
+                    id = id,
+                    name = displayName,
+                    createdAt = System.currentTimeMillis(),
+                    pageCount = scan.pageCount,
+                    sizeBytes = file.length()
+                )
             )
-        )
-        version++
-        onOutcomeHandled()
-
-        if (keepCopy) {
-            val where = when (outputFormat) {
-                OutputFormat.PDF ->
-                    if (Exporter.exportToDownloads(context, file, fullName)) "Download/${Exporter.FOLDER}" else null
-
-                OutputFormat.IMAGES -> {
-                    var saved = 0
-                    scan.pages.forEachIndexed { i, uri ->
-                        val source = uri.path?.let { File(it) }
-                        if (source != null && source.exists()) {
-                            val pageName = Exporter.sanitizeWith("$displayName ${i + 1}", ".jpg")
-                            if (Exporter.exportImage(context, source, pageName) != null) saved++
-                        }
-                    }
-                    if (saved > 0) "Pictures/${Exporter.FOLDER} ($saved ${if (saved == 1) "صورة" else "صور"})" else null
-                }
-
-                OutputFormat.LONG -> {
-                    val bitmaps = scan.pages.mapNotNull { uri ->
-                        uri.path?.let { path -> android.graphics.BitmapFactory.decodeFile(path) }
-                    }
-                    val merged = PageEditor.mergeLong(bitmaps)
-                    bitmaps.forEach { it.recycle() }
-                    if (merged == null) {
-                        null
-                    } else {
-                        val out = File(context.cacheDir, "long-${System.currentTimeMillis()}.jpg")
-                        val written = PageEditor.saveJpeg(merged, out, 92)
-                        merged.recycle()
-                        val label = if (written) {
-                            Exporter.exportImage(context, out, Exporter.sanitizeWith(displayName, ".jpg"))
-                        } else {
-                            null
-                        }
-                        out.delete()
-                        if (label != null) "Pictures/${Exporter.FOLDER}" else null
-                    }
+            version++
+            onOutcomeHandled()
+            if (keepCopy) {
+                val where = saved.where
+                if (where == null) {
+                    notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في مجلد ${Exporter.FOLDER}.")
+                } else {
+                    notify("اتحفظ في $where")
                 }
             }
-            if (where == null) {
-                notify("اتحفظ جوه التطبيق، بس مش قدرنا ننسخه في مجلد ${Exporter.FOLDER}.")
+            if (shareAfter) {
+                Exporter.sharePdf(context, file, fullName)
             } else {
-                notify("اتحفظ في $where")
-            }
-        }
-
-        if (shareAfter) {
-            Exporter.sharePdf(context, file, fullName)
-        } else {
-            scope.launch {
                 val answer = snackbar.showSnackbar(
                     message = "تم حفظ «$displayName»",
                     actionLabel = "مشاركة",
@@ -316,6 +347,7 @@ fun ScannerApp(
             }
         }
     }
+
 
     // The system back button follows the screen, so it never drops his pages by surprise.
     BackHandler(enabled = cameraOpen) { onCameraClose() }
@@ -1653,3 +1685,6 @@ private fun CardPreviewDialog(
         }
     )
 }
+
+/** What the save did: whether the scan was kept, and where a visible copy landed. */
+private class SaveOutcome(val ok: Boolean, val where: String?)

@@ -3,6 +3,8 @@ package com.ragab.scannerphoto.data
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** The arithmetic behind the output choices, kept pure so a JVM test can check it. */
 object OutputMath {
@@ -40,6 +42,61 @@ object OutputMath {
         val left = (pageW - width) / 2f
         val top = (pageH - height) / 2f
         return floatArrayOf(left, top, left + width, top + height)
+    }
+
+    /**
+     * The power-of-two subsample for a decode that must still end at least [maxSide] on its
+     * longest side. Halving on the longest side, instead of requiring both sides to stay above
+     * the target, is what keeps a 12 MP photo from being decoded at full size and then scaled
+     * down again: 4000x3000 for a 2000-pixel page decodes at 2000x1500, a quarter of the memory.
+     */
+    fun decodeSample(width: Int, height: Int, maxSide: Int): Int {
+        if (width <= 0 || height <= 0 || maxSide <= 0) return 1
+        val longest = max(width, height)
+        var sample = 1
+        while (longest / (sample * 2) >= maxSide) sample *= 2
+        return sample
+    }
+
+    /**
+     * A long image: the size of the whole strip, the gap between pages, and how tall each page
+     * is drawn. Plain numbers, so the layout can be tested without a bitmap.
+     */
+    class LongLayout(val width: Int, val height: Int, val gap: Int, val rows: IntArray)
+
+    /**
+     * Lays out the long image: every page scaled to the widest one and stacked, then the whole
+     * strip scaled down if it would not fit in [maxWidth] x [maxHeight]. That cap is what keeps
+     * a twenty-page strip inside the memory a phone actually has.
+     */
+    fun longLayout(
+        widths: IntArray,
+        heights: IntArray,
+        gap: Int = 12,
+        maxWidth: Int = 1400,
+        maxHeight: Int = 16000
+    ): LongLayout? {
+        if (widths.isEmpty() || widths.size != heights.size) return null
+        if (widths.any { it <= 0 } || heights.any { it <= 0 }) return null
+        val widest = widths.maxOrNull() ?: return null
+        val full = IntArray(widths.size) { i ->
+            max(
+                1,
+                if (widths[i] == widest) heights[i]
+                else (heights[i].toFloat() * widest / widths[i]).roundToInt()
+            )
+        }
+        val total = full.sum() + gap * (full.size - 1)
+        if (total <= 0) return null
+        val widthFit = if (widest > maxWidth) maxWidth.toFloat() / widest else 1f
+        val heightFit = if (total > maxHeight) maxHeight.toFloat() / total else 1f
+        val shrink = minOf(widthFit, heightFit)
+        return LongLayout(
+            width = max(1, (widest * shrink).roundToInt()),
+            height = max(1, (total * shrink).roundToInt()),
+            gap = max(1, (gap * shrink).roundToInt()),
+            rows = IntArray(full.size) { max(1, (full[it] * shrink).roundToInt()) }
+        )
     }
 
     /** The stacked size of a long image: every page on top of the next, capped in height. */

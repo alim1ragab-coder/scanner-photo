@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -378,23 +379,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderPages(pages: List<PageEdit>): Pair<File, List<Uri>>? {
-        val bitmaps = ArrayList<Bitmap>()
-        try {
-            val uris = ArrayList<Uri>()
+        // One page in memory at a time: each page is rendered, drawn into the PDF, saved as the
+        // JPEG behind «مشاركة كصور», and recycled before the next one is decoded. Holding every
+        // page at once is what made a long export run out of memory.
+        val doc = PdfDocument()
+        val uris = ArrayList<Uri>()
+        return try {
             pages.forEachIndexed { index, page ->
                 val bitmap = PageEditor.render(this, page) ?: return null
-                bitmaps.add(bitmap)
-                val jpeg = File(cacheDir, "page-${System.currentTimeMillis()}-$index.jpg")
-                if (!PageEditor.saveJpeg(bitmap, jpeg, quality.jpeg)) return null
-                uris.add(Uri.fromFile(jpeg))
+                try {
+                    if (!PageEditor.addPdfPage(doc, bitmap, pageSize, index + 1)) return null
+                    val jpeg = File(cacheDir, "page-${System.currentTimeMillis()}-$index.jpg")
+                    if (!PageEditor.saveJpeg(bitmap, jpeg, quality.jpeg)) return null
+                    uris.add(Uri.fromFile(jpeg))
+                } finally {
+                    bitmap.recycle()
+                }
             }
             val pdf = tempFile("import")
-            if (!PageEditor.buildPdf(bitmaps, pdf, pageSize)) return null
-            return pdf to uris
+            if (!PageEditor.writePdf(doc, pdf)) return null
+            pdf to uris
         } catch (t: Throwable) {
-            return null
+            null
         } finally {
-            bitmaps.forEach { it.recycle() }
+            try {
+                doc.close()
+            } catch (t: Throwable) {
+                // ignore
+            }
         }
     }
 
@@ -403,12 +415,20 @@ class MainActivity : ComponentActivity() {
             errorText = "مفيش صورة للبطاقة. جرّب تاني."
             return
         }
-        val file = tempFile("card")
-        if (!CardPdf.build(this, pages, file)) {
-            errorText = "مقدرناش نجهّز ملف البطاقة. جرّب تاني."
-            return
+        if (reviewBusy) return
+        reviewBusy = true
+        lifecycleScope.launch {
+            // The card PDF draws two full pages, so it is built off the main thread with the
+            // busy state showing: the tap registers even while it works.
+            val file = tempFile("card")
+            val built = withContext(Dispatchers.IO) { CardPdf.build(this@MainActivity, pages, file) }
+            reviewBusy = false
+            if (!built) {
+                errorText = "مقدرناش نجهّز ملف البطاقة. جرّب تاني."
+                return@launch
+            }
+            outcome = ScanOutcome(file = file, pageCount = pages.size, isCard = true, pages = pages)
         }
-        outcome = ScanOutcome(file = file, pageCount = pages.size, isCard = true, pages = pages)
     }
 
     private fun tempFile(prefix: String): File =

@@ -5,6 +5,7 @@ import com.ragab.scannerphoto.data.PdfPageSize
 import java.util.Calendar
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +41,51 @@ class OutputMathTest {
         assertEquals(1400 + 1400 + 1400, height)
         val capped = OutputMath.longImageSize(List(20) { 1000 to 1400 }, maxHeight = 14000)
         assertEquals(14000, capped.second)
+    }
+
+    @Test
+    fun aBigPhotoIsDecodedAtAFractionOfItsSize() {
+        // 12 MP for a 2000-pixel page: halve once instead of decoding 48 MB and scaling after.
+        assertEquals(2, OutputMath.decodeSample(4000, 3000, 2000))
+        assertEquals(4, OutputMath.decodeSample(8000, 6000, 2000))
+        assertEquals(8, OutputMath.decodeSample(12000, 9000, 1100))
+        assertEquals(1, OutputMath.decodeSample(0, 0, 2000))
+    }
+
+    @Test
+    fun theDecodedSideNeverFallsBelowTheTarget() {
+        val targets = intArrayOf(480, 1100, 2000, 2200)
+        val widths = intArrayOf(600, 1000, 2000, 3000, 4000, 6000, 8000, 12000)
+        val heights = intArrayOf(800, 1500, 3000, 6000, 9000)
+        for (target in targets) {
+            for (width in widths) {
+                for (height in heights) {
+                    val sample = OutputMath.decodeSample(width, height, target)
+                    val longest = maxOf(width, height)
+                    assertTrue(
+                        "width=$width height=$height target=$target sample=$sample",
+                        longest / sample >= target || longest < target
+                    )
+                    assertTrue("sample must stay a power of two", Integer.bitCount(sample) == 1)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theLongImageIsCappedSoALongDocumentFitsInMemory() {
+        val tenPages = OutputMath.longLayout(IntArray(10) { 2000 }, IntArray(10) { 1500 })
+        assertTrue("ten pages must lay out", tenPages != null)
+        val layout = tenPages!!
+        assertEquals(1400, layout.width)
+        assertTrue("a 1400-wide strip of ten pages must fit, was ${layout.height}", layout.height <= 16000)
+        assertTrue("rows add up to the strip", layout.rows.sum() + layout.gap * 9 <= layout.height + 9)
+
+        val fortyPages = OutputMath.longLayout(IntArray(40) { 2000 }, IntArray(40) { 1500 })
+        assertTrue("forty pages must lay out", fortyPages != null)
+        assertTrue("forty pages must still be capped", fortyPages!!.height <= 16000)
+
+        assertNull(OutputMath.longLayout(IntArray(0), IntArray(0)))
     }
 
     @Test
