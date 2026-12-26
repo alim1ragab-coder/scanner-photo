@@ -1,6 +1,7 @@
 package com.ragab.scannerphoto.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ragab.scannerphoto.R
 
 /** Every tool on the «جميع الأدوات» tab. */
 enum class ToolAction {
@@ -70,32 +74,32 @@ private data class ToolItem(
     val action: ToolAction,
     val label: String,
     val tint: Color,
-    val glyph: String
+    val art: Int
 )
 
 private val scanTools = listOf(
-    ToolItem(ToolAction.PAGE, "الصفحة", Color(0xFF2FA98C), "page"),
-    ToolItem(ToolAction.ID_CARD, "بطاقة ID", Color(0xFF5B7CFA), "idcard"),
-    ToolItem(ToolAction.ID_PHOTO, "صانع الصور ID", Color(0xFF3FA9F5), "idphoto"),
-    ToolItem(ToolAction.TEXT_EXTRACT, "استخراج النص", Color(0xFF2FA98C), "text"),
-    ToolItem(ToolAction.WHITEBOARD, "سبورة بيضاء", Color(0xFF2F9BD6), "board"),
-    ToolItem(ToolAction.SLIDES, "الشرائح", Color(0xFFE8894A), "slides"),
-    ToolItem(ToolAction.BOOKS, "الكتب", Color(0xFF2FA98C), "book"),
-    ToolItem(ToolAction.IMAGE_TRANSLATE, "ترجمة الصورة", Color(0xFF7B7FE8), "translate"),
-    ToolItem(ToolAction.TIMESTAMP, "الطابع الزمني", Color(0xFF4A7DF0), "clock")
+    ToolItem(ToolAction.PAGE, "الصفحة", Color(0xFF2FA98C), R.drawable.tool_page),
+    ToolItem(ToolAction.ID_CARD, "بطاقة ID", Color(0xFF5B7CFA), R.drawable.tool_id_card),
+    ToolItem(ToolAction.ID_PHOTO, "صانع الصور ID", Color(0xFF3FA9F5), R.drawable.tool_id_photo),
+    ToolItem(ToolAction.TEXT_EXTRACT, "استخراج النص", Color(0xFF2FA98C), R.drawable.tool_text),
+    ToolItem(ToolAction.WHITEBOARD, "سبورة بيضاء", Color(0xFF2F9BD6), R.drawable.tool_board),
+    ToolItem(ToolAction.SLIDES, "الشرائح", Color(0xFFE8894A), R.drawable.tool_slides),
+    ToolItem(ToolAction.BOOKS, "الكتب", Color(0xFF2FA98C), R.drawable.tool_book),
+    ToolItem(ToolAction.IMAGE_TRANSLATE, "ترجمة الصورة", Color(0xFF7B7FE8), R.drawable.tool_translate),
+    ToolItem(ToolAction.TIMESTAMP, "الطابع الزمني", Color(0xFF4A7DF0), R.drawable.tool_clock)
 )
 
 private val importTools = listOf(
-    ToolItem(ToolAction.IMPORT_IMAGES, "استيراد صور", Color(0xFF2FA98C), "image"),
-    ToolItem(ToolAction.IMPORT_FILES, "استيراد ملفات", Color(0xFF4A7DF0), "file")
+    ToolItem(ToolAction.IMPORT_IMAGES, "استيراد صور", Color(0xFF2FA98C), R.drawable.tool_import_images),
+    ToolItem(ToolAction.IMPORT_FILES, "استيراد ملفات", Color(0xFF4A7DF0), R.drawable.tool_import_files)
 )
 
 private val convertTools = listOf(
-    ToolItem(ToolAction.PDF_TO_IMAGES, "إلى صور PDF", Color(0xFF2FA98C), "pdf"),
-    ToolItem(ToolAction.PDF_TO_LONG, "ملفات PDF إلى صور طويلة", Color(0xFF4A7DF0), "long"),
-    ToolItem(ToolAction.TO_WORD, "إلى Word", Color(0xFF4A7DF0), "word"),
-    ToolItem(ToolAction.TO_EXCEL, "إلى Excel", Color(0xFF2FA98C), "excel"),
-    ToolItem(ToolAction.TO_PPT, "تحويل PPT إلى", Color(0xFFE8894A), "ppt")
+    ToolItem(ToolAction.PDF_TO_IMAGES, "إلى صور PDF", Color(0xFF2FA98C), R.drawable.tool_pdf_images),
+    ToolItem(ToolAction.PDF_TO_LONG, "ملفات PDF إلى صور طويلة", Color(0xFF4A7DF0), R.drawable.tool_pdf_long),
+    ToolItem(ToolAction.TO_WORD, "إلى Word", Color(0xFF4A7DF0), R.drawable.tool_word),
+    ToolItem(ToolAction.TO_EXCEL, "إلى Excel", Color(0xFF21A05A), R.drawable.tool_excel),
+    ToolItem(ToolAction.TO_PPT, "تحويل PPT إلى", Color(0xFFE8894A), R.drawable.tool_ppt)
 )
 
 @Composable
@@ -174,7 +178,12 @@ private fun ToolCell(tool: ToolItem, modifier: Modifier = Modifier, onClick: () 
                 .background(tool.tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(Modifier.size(26.dp)) { drawGlyph(tool.glyph, tool.tint) }
+            Image(
+                painter = painterResource(tool.art),
+                contentDescription = tool.label,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(38.dp)
+            )
         }
         Text(
             text = tool.label,
