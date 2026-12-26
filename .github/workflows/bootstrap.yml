@@ -22,4 +22,4 @@ jobs:
           git commit -m "Update the Scan Photo source" || true
           git push
 
-# icons seed 085455
+# icons build 085455
