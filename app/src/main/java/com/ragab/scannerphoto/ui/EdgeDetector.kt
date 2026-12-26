@@ -21,6 +21,9 @@ object EdgeDetector {
     private const val MAX_AREA_FRACTION = 0.995f
     private const val MIN_ANGLE = 55f
     private const val MAX_ANGLE = 125f
+    private const val MIN_CONTRAST = 6f
+    private const val MIN_EDGE_STRENGTH = 8f
+    private const val ASPECT_TOLERANCE = 0.07f
 
     /** [targetAspect] is width/height the tool expects; pass 0 for "any sane shape". */
     fun detect(argb: IntArray, width: Int, height: Int, targetAspect: Float = 0f): FloatArray? {
@@ -45,6 +48,8 @@ object EdgeDetector {
         }
 
         val blurred = boxBlur(luma, w, h)
+        // A nearly uniform frame has nothing to find: Otsu would split noise and call it a page.
+        if (spread(blurred) < MIN_CONTRAST) return null
         val threshold = otsu(blurred)
         val mask = BooleanArray(w * h) { blurred[it] > threshold }
 
@@ -57,6 +62,8 @@ object EdgeDetector {
         if (area < MIN_AREA_FRACTION || area > MAX_AREA_FRACTION) return null
         if (!anglesSane(quad)) return null
         if (targetAspect > 0f && !aspectMatches(quad, w, h, targetAspect)) return null
+        // The candidate must actually have an edge along it, or it is noise with four corners.
+        if (boundaryStrength(blurred, w, h, quad) < MIN_EDGE_STRENGTH) return null
         return quad
     }
 
@@ -193,11 +200,59 @@ object EdgeDetector {
 
     fun aspectMatches(quad: FloatArray, width: Int, height: Int, targetAspect: Float): Boolean {
         val aspect = aspectOf(quad, width, height)
-        if (aspect <= 0f) return false
-        // cards and pages can be photographed either way up
+        if (aspect <= 0f || targetAspect <= 0f) return false
+        // Either way up is fine, but the shape has to be the tool's shape: a page is not a card.
         val direct = abs(aspect - targetAspect) / targetAspect
         val flipped = abs(aspect - 1f / targetAspect) * targetAspect
-        return min(direct, flipped) <= 0.28f
+        return min(direct, flipped) <= ASPECT_TOLERANCE
+    }
+
+    /** How spread out the brightness is; a blank wall sits near zero. */
+    private fun spread(luma: IntArray): Float {
+        if (luma.isEmpty()) return 0f
+        var sum = 0.0
+        for (v in luma) sum += v
+        val mean = sum / luma.size
+        var variance = 0.0
+        for (v in luma) {
+            val d = v - mean
+            variance += d * d
+        }
+        return kotlin.math.sqrt(variance / luma.size).toFloat()
+    }
+
+    /** Mean brightness step across the quad's four sides: the paper edge, if there is one. */
+    private fun boundaryStrength(luma: IntArray, w: Int, h: Int, quad: FloatArray): Float {
+        fun at(x: Float, y: Float): Int {
+            val xi = x.toInt().coerceIn(0, w - 1)
+            val yi = y.toInt().coerceIn(0, h - 1)
+            return luma[yi * w + xi]
+        }
+        var total = 0f
+        var count = 0
+        val step = 3f
+        for (side in 0 until 4) {
+            val ax = quad[side * 2] * w
+            val ay = quad[side * 2 + 1] * h
+            val bx = quad[((side + 1) % 4) * 2] * w
+            val by = quad[((side + 1) % 4) * 2 + 1] * h
+            val dx = bx - ax
+            val dy = by - ay
+            val length = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (length < 1f) continue
+            val nx = -dy / length
+            val ny = dx / length
+            for (t in 0..20) {
+                val f = t / 20f
+                val px = ax + dx * f
+                val py = ay + dy * f
+                val inside = at(px - nx * step, py - ny * step)
+                val outside = at(px + nx * step, py + ny * step)
+                total += abs(inside - outside)
+                count++
+            }
+        }
+        return if (count == 0) 0f else total / count
     }
 
     private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {

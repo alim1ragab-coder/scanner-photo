@@ -4,6 +4,7 @@ import com.ragab.scannerphoto.ui.EdgeDetector
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -98,10 +99,14 @@ class EdgeDetectorTest {
 
     @Test
     fun aCardShapedQuadPassesTheCardCheckAndAPageShapedOneDoesNot() {
-        val card = floatArrayOf(0.10f, 0.30f, 0.90f, 0.30f, 0.90f, 0.62f, 0.10f, 0.62f)
-        assertTrue(EdgeDetector.aspectMatches(card, 1000, 1000, 1.585f))
-        val page = floatArrayOf(0.10f, 0.10f, 0.90f, 0.10f, 0.90f, 0.90f, 0.10f, 0.90f)
-        assertTrue(EdgeDetector.aspectMatches(page, 1000, 1000, 0.707f))
-        assertEquals(1.0f, EdgeDetector.aspectOf(page, 1000, 1000), 0.01f)
+        // 0.80 wide by 0.32 tall of a square frame: 85.6 : 54
+        val card = floatArrayOf(0.10f, 0.34f, 0.90f, 0.34f, 0.90f, 0.66f, 0.10f, 0.66f)
+        assertTrue("a card must pass the card check", EdgeDetector.aspectMatches(card, 1000, 1000, 1.585f))
+        assertFalse("a card must not pass an A4 check", EdgeDetector.aspectMatches(card, 1000, 1000, 1.414f))
+
+        // 0.80 wide by 0.566 tall: A4 / Letter proportions
+        val page = floatArrayOf(0.10f, 0.20f, 0.90f, 0.20f, 0.90f, 0.766f, 0.10f, 0.766f)
+        assertTrue("an A4 page must pass an A4 check", EdgeDetector.aspectMatches(page, 1000, 1000, 1.414f))
+        assertFalse("an A4 page must not pass the card check", EdgeDetector.aspectMatches(page, 1000, 1000, 1.585f))
     }
 }

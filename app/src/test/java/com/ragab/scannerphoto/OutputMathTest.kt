@@ -4,7 +4,6 @@ import com.ragab.scannerphoto.data.OutputMath
 import com.ragab.scannerphoto.data.PdfPageSize
 import java.util.Calendar
 import java.util.Locale
-import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,7 +44,8 @@ class OutputMathTest {
 
     @Test
     fun theDefaultNameFollowsThePattern() {
-        val calendar = Calendar.getInstance(TimeZone.getTimeZone("Africa/Cairo"), Locale.US)
+        // same clock as OutputMath uses, so the assertion is about the pattern, not the zone
+        val calendar = Calendar.getInstance(Locale.US)
         calendar.set(2026, Calendar.DECEMBER, 26, 14, 32, 0)
         val name = OutputMath.defaultName(calendar.time)
         assertTrue("expected Scan_2026-12-26_1432 but was $name", name.matches(Regex("Scan_\\d{4}-\\d{2}-\\d{2}_\\d{4}")))
