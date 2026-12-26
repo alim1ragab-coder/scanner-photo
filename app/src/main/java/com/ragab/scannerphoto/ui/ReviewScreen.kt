@@ -91,9 +91,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 
 /**
  * The review step for imported photos: see the page, drag the four corners onto the paper,
@@ -710,81 +707,77 @@ private fun CropCanvas(
             }
         }
 
-        // A spatial surface: keep it LTR so the pointer space and the drawing space agree
-        // whatever the app's layout direction is.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(zoom, pan, fitW, fitH, box) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var grabbed = -1
-                            var bestDistance = touchRadius
-                            for (i in 0 until 8) {
-                                val dx = down.position.x - handleX(i)
-                                val dy = down.position.y - handleY(i)
-                                val distance = hypot(dx, dy)
-                                if (distance <= bestDistance) {
-                                    bestDistance = distance
-                                    grabbed = i
-                                }
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(zoom, pan, fitW, fitH, box) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var grabbed = -1
+                        var bestDistance = touchRadius
+                        for (i in 0 until 8) {
+                            val dx = down.position.x - handleX(i)
+                            val dy = down.position.y - handleY(i)
+                            val distance = hypot(dx, dy)
+                            if (distance <= bestDistance) {
+                                bestDistance = distance
+                                grabbed = i
                             }
-                            active = grabbed
-                            if (grabbed >= 0) {
-                                down.consume()
-                                val startQuad = latestQuad.copyOf()
-                                val startImageX = imageX(down.position.x)
-                                val startImageY = imageY(down.position.y)
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    change.consume()
-                                    if (fitW <= 0f || fitH <= 0f) continue
-                                    val next = startQuad.copyOf()
-                                    if (grabbed < 4) {
-                                        var nx = imageX(change.position.x).coerceIn(0f, 1f)
-                                        var ny = imageY(change.position.y).coerceIn(0f, 1f)
-                                        when (grabbed) {
-                                            0 -> {
-                                                nx = nx.coerceAtMost(next[2] - 0.05f).coerceAtLeast(0f)
-                                                ny = ny.coerceAtMost(next[7] - 0.05f).coerceAtLeast(0f)
-                                            }
-                                            1 -> {
-                                                nx = nx.coerceAtLeast(next[0] + 0.05f).coerceAtMost(1f)
-                                                ny = ny.coerceAtMost(next[5] - 0.05f).coerceAtLeast(0f)
-                                            }
-                                            2 -> {
-                                                nx = nx.coerceAtLeast(next[6] + 0.05f).coerceAtMost(1f)
-                                                ny = ny.coerceAtLeast(next[3] + 0.05f).coerceAtMost(1f)
-                                            }
-                                            3 -> {
-                                                nx = nx.coerceAtMost(next[4] - 0.05f).coerceAtLeast(0f)
-                                                ny = ny.coerceAtLeast(next[1] + 0.05f).coerceAtMost(1f)
-                                            }
-                                        }
-                                        next[grabbed * 2] = nx
-                                        next[grabbed * 2 + 1] = ny
-                                    } else {
-                                        // A midpoint drag slides the whole edge: both of its corners move together.
-                                        val edge = grabbed - 4
-                                        val dx = imageX(change.position.x) - startImageX
-                                        val dy = imageY(change.position.y) - startImageY
-                                        val a = edge
-                                        val b = (edge + 1) % 4
-                                        next[a * 2] = (startQuad[a * 2] + dx).coerceIn(0f, 1f)
-                                        next[a * 2 + 1] = (startQuad[a * 2 + 1] + dy).coerceIn(0f, 1f)
-                                        next[b * 2] = (startQuad[b * 2] + dx).coerceIn(0f, 1f)
-                                        next[b * 2 + 1] = (startQuad[b * 2 + 1] + dy).coerceIn(0f, 1f)
-                                    }
-                                    latestChange(next)
-                                }
-                            }
-                            active = -1
                         }
+                        active = grabbed
+                        if (grabbed >= 0) {
+                            down.consume()
+                            val startQuad = latestQuad.copyOf()
+                            val startImageX = imageX(down.position.x)
+                            val startImageY = imageY(down.position.y)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                change.consume()
+                                if (fitW <= 0f || fitH <= 0f) continue
+                                val next = startQuad.copyOf()
+                                if (grabbed < 4) {
+                                    var nx = imageX(change.position.x).coerceIn(0f, 1f)
+                                    var ny = imageY(change.position.y).coerceIn(0f, 1f)
+                                    when (grabbed) {
+                                        0 -> {
+                                            nx = nx.coerceAtMost(next[2] - 0.05f).coerceAtLeast(0f)
+                                            ny = ny.coerceAtMost(next[7] - 0.05f).coerceAtLeast(0f)
+                                        }
+                                        1 -> {
+                                            nx = nx.coerceAtLeast(next[0] + 0.05f).coerceAtMost(1f)
+                                            ny = ny.coerceAtMost(next[5] - 0.05f).coerceAtLeast(0f)
+                                        }
+                                        2 -> {
+                                            nx = nx.coerceAtLeast(next[6] + 0.05f).coerceAtMost(1f)
+                                            ny = ny.coerceAtLeast(next[3] + 0.05f).coerceAtMost(1f)
+                                        }
+                                        3 -> {
+                                            nx = nx.coerceAtMost(next[4] - 0.05f).coerceAtLeast(0f)
+                                            ny = ny.coerceAtLeast(next[1] + 0.05f).coerceAtMost(1f)
+                                        }
+                                    }
+                                    next[grabbed * 2] = nx
+                                    next[grabbed * 2 + 1] = ny
+                                } else {
+                                    // A midpoint drag slides the whole edge: both of its corners move together.
+                                    val edge = grabbed - 4
+                                    val dx = imageX(change.position.x) - startImageX
+                                    val dy = imageY(change.position.y) - startImageY
+                                    val a = edge
+                                    val b = (edge + 1) % 4
+                                    next[a * 2] = (startQuad[a * 2] + dx).coerceIn(0f, 1f)
+                                    next[a * 2 + 1] = (startQuad[a * 2 + 1] + dy).coerceIn(0f, 1f)
+                                    next[b * 2] = (startQuad[b * 2] + dx).coerceIn(0f, 1f)
+                                    next[b * 2 + 1] = (startQuad[b * 2 + 1] + dy).coerceIn(0f, 1f)
+                                }
+                                latestChange(next)
+                            }
+                        }
+                        active = -1
                     }
-        }
+                }
                 .pointerInput(zoom, pan, box) {
                     detectTransformGestures { _, panChange, zoomChange, _ ->
                         if (active >= 0) return@detectTransformGestures
