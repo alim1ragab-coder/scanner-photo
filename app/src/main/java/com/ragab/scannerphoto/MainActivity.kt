@@ -24,6 +24,7 @@ import com.ragab.scannerphoto.ui.AppTheme
 import com.ragab.scannerphoto.ui.FlashMode
 import com.ragab.scannerphoto.ui.PageEdit
 import com.ragab.scannerphoto.ui.OutputFormat
+import com.ragab.scannerphoto.ui.QuadMath
 import com.ragab.scannerphoto.ui.PageEditor
 import com.ragab.scannerphoto.ui.PageFilter
 import com.ragab.scannerphoto.ui.ScanOutcome
@@ -37,6 +38,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private companion object {
+        /** ISO/IEC 7810 ID-1: 85.60 x 53.98 mm, the shape every bank card has. */
+        const val CARD_ASPECT = 1.585f
         const val KEY_REVIEW = "review-pages"
         const val KEY_ERROR = "review-error"
         const val PREFS = "output-defaults"
@@ -240,7 +243,8 @@ class MainActivity : ComponentActivity() {
                         errorText = message
                     },
                     onErrorShown = { errorText = null },
-                    onOutcomeHandled = { outcome = null }
+                    onOutcomeHandled = { outcome = null },
+                    onRotateCardSide = { index, delta -> rotateCardSide(index, delta) }
                 )
             }
         }
@@ -361,9 +365,11 @@ class MainActivity : ComponentActivity() {
             cardPreview = false
             outcome = ScanOutcome(
                 file = built.first,
-                pageCount = toRender.size,
+                // A card is one page carrying two pictures: count pages, not images.
+                pageCount = if (isCard) 1 else toRender.size,
                 isCard = isCard,
-                pages = built.second
+                pages = built.second,
+                cardPages = if (isCard) toRender else emptyList()
             )
         }
     }
@@ -419,24 +425,71 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun finishCard(pages: List<Uri>) {
-        if (pages.isEmpty()) {
+    private fun finishCard(uris: List<Uri>) {
+        if (uris.isEmpty()) {
             errorText = "مفيش صورة للبطاقة. جرّب تاني."
             return
         }
         if (reviewBusy) return
         reviewBusy = true
         lifecycleScope.launch {
-            // The card PDF draws two full pages, so it is built off the main thread with the
-            // busy state showing: the tap registers even while it works.
-            val file = tempFile("card")
-            val built = withContext(Dispatchers.IO) { CardPdf.build(this@MainActivity, pages, file) }
+            // Each side goes through the same pipeline as a page: EXIF orientation, the card's
+            // own edges found, and the crop taken to those edges - so what lands in the page is
+            // the card and nothing of the table around it.
+            val edits = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    val quad = try {
+                        PageEditor.detectQuad(this@MainActivity, uri, 0, CARD_ASPECT)
+                    } catch (t: Throwable) {
+                        null
+                    }
+                    PageEdit(uri, quad = quad ?: PageEdit.fullQuad(), card = true)
+                }
+            }
+            val built = withContext(Dispatchers.IO) { renderCard(edits) }
             reviewBusy = false
-            if (!built) {
+            if (built == null) {
                 errorText = "مقدرناش نجهّز ملف البطاقة. جرّب تاني."
                 return@launch
             }
-            outcome = ScanOutcome(file = file, pageCount = pages.size, isCard = true, pages = pages)
+            outcome = ScanOutcome(
+                file = built.first,
+                pageCount = 1,
+                isCard = true,
+                pages = built.second,
+                cardPages = edits
+            )
+        }
+    }
+
+    /**
+     * Turns one side of the finished card a quarter at a time and rebuilds the page, so a side
+     * that came out the wrong way up can be fixed where he is looking at it.
+     */
+    fun rotateCardSide(index: Int, delta: Int) {
+        val current = outcome ?: return
+        if (!current.isCard || current.cardPages.isEmpty() || reviewBusy) return
+        val page = current.cardPages.getOrNull(index) ?: return
+        reviewBusy = true
+        lifecycleScope.launch {
+            val pages = current.cardPages.toMutableList()
+            pages[index] = page.with(
+                rotation = ((page.rotation + delta) % 4 + 4) % 4,
+                quad = QuadMath.rotated(page.quad, delta)
+            )
+            val built = withContext(Dispatchers.IO) { renderCard(pages) }
+            reviewBusy = false
+            if (built == null) {
+                errorText = "مقدرناش نلف الصفحة. جرّب تاني."
+                return@launch
+            }
+            outcome = ScanOutcome(
+                file = built.first,
+                pageCount = 1,
+                isCard = true,
+                pages = built.second,
+                cardPages = pages
+            )
         }
     }
 

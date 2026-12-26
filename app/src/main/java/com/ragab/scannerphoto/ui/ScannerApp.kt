@@ -129,7 +129,9 @@ data class ScanOutcome(
     val file: File,
     val pageCount: Int,
     val isCard: Boolean,
-    val pages: List<Uri>
+    val pages: List<Uri>,
+    /** The two sides of a card, kept so a side can be turned on the ready screen. */
+    val cardPages: List<PageEdit> = emptyList()
 )
 
 @Composable
@@ -173,7 +175,8 @@ fun ScannerApp(
     onCameraClose: () -> Unit,
     onCameraError: (String) -> Unit,
     onErrorShown: () -> Unit,
-    onOutcomeHandled: () -> Unit
+    onOutcomeHandled: () -> Unit,
+    onRotateCardSide: (Int, Int) -> Unit
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -464,7 +467,9 @@ fun ScannerApp(
                 )
             } else if (scan != null) {                ResultScreen(
                     outcome = scan,
+                    format = outputFormat,
                     onCancel = onOutcomeHandled,
+                    onRotateCard = { index, delta -> onRotateCardSide(index, delta) },
                     onSave = { name, keepCopy, shareAfter ->
                         saveScan(scan, name, keepCopy, shareAfter)
                     },
@@ -1235,7 +1240,9 @@ private fun DocRow(
 @Composable
 private fun ResultScreen(
     outcome: ScanOutcome,
+    format: OutputFormat,
     onCancel: () -> Unit,
+    onRotateCard: (Int, Int) -> Unit,
     onSave: (String, Boolean, Boolean) -> Unit,
     onPrint: (String) -> Unit
 ) {
@@ -1265,21 +1272,64 @@ private fun ResultScreen(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.padding(14.dp)) {
                 if (outcome.isCard) {
-                    Image(
-                        painter = painterResource(R.drawable.art_card_front),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(width = 76.dp, height = 98.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
+                    // Both sides of the card, the size he can judge, each turnable on its own.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        listOf("الوش" to 0, "الضهر" to 1).forEach { (label, index) ->
+                            val preview = rememberPagePreview(outcome.pages.getOrNull(index))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(116.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (preview != null) {
+                                        Image(
+                                            bitmap = preview,
+                                            contentDescription = label,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            "بنجهّز المعاينة…",
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    IconButton(onClick = { onRotateCard(index, -1) }) {
+                                        Text("↺", fontSize = 20.sp)
+                                    }
+                                    Text(
+                                        label,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.padding(top = 12.dp)
+                                    )
+                                    IconButton(onClick = { onRotateCard(index, 1) }) {
+                                        Text("↻", fontSize = 20.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else {
                     val preview = rememberPagePreview(outcome.pages.firstOrNull())
                     Box(
                         modifier = Modifier
-                            .size(width = 116.dp, height = 150.dp)
+                            .fillMaxWidth()
+                            .height(220.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
@@ -1288,7 +1338,7 @@ private fun ResultScreen(
                             Image(
                                 bitmap = preview,
                                 contentDescription = "الصفحة",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
@@ -1300,16 +1350,14 @@ private fun ResultScreen(
                         }
                     }
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(pages(outcome.pageCount), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(7.dp))
-                    Text(
-                        "اتحسّنت واتقصّت · PDF",
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Spacer(Modifier.height(10.dp))
+                Text(pages(outcome.pageCount), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    savedLine(format, outcome.isCard),
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -1341,10 +1389,10 @@ private fun ResultScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("حفظ نسخة في التنزيلات", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(saveCopyTitle(format), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        "تظهر في تطبيق الملفات وعلى واتساب",
+                        saveCopyDetail(format),
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1428,6 +1476,30 @@ private fun rememberPagePreview(uri: android.net.Uri?): ImageBitmap? {
         }
     }
     return image
+}
+
+/** What the save will actually write, said plainly: the shape, then the format. */
+private fun savedLine(format: OutputFormat, isCard: Boolean): String {
+    val what = when (format) {
+        OutputFormat.PDF -> "ملف PDF"
+        OutputFormat.IMAGES -> "صور JPEG"
+        OutputFormat.LONG -> "صورة واحدة طويلة"
+    }
+    val shape = if (isCard) "صفحة واحدة" else "مقصوصة على الحدود وواضحة"
+    return shape + " · " + what
+}
+
+/** The switch has to name the format it copies, because that is what lands in the folder. */
+private fun saveCopyTitle(format: OutputFormat): String = when (format) {
+    OutputFormat.PDF -> "حفظ ملف PDF في التنزيلات"
+    OutputFormat.IMAGES -> "حفظ صور JPEG في المعرض"
+    OutputFormat.LONG -> "حفظ صورة طويلة في التنزيلات"
+}
+
+private fun saveCopyDetail(format: OutputFormat): String = when (format) {
+    OutputFormat.PDF -> "ملف PDF في مجلد Scan Photo Lite"
+    OutputFormat.IMAGES -> "صور JPEG تظهر في المعرض وتطبيق الملفات"
+    OutputFormat.LONG -> "صورة JPEG واحدة تظهر في المعرض"
 }
 
 private fun defaultName(): String = OutputMath.defaultName(Date())

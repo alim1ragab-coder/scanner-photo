@@ -3,6 +3,7 @@ package com.ragab.scannerphoto
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
@@ -24,19 +25,26 @@ object CardPdf {
         if (images.isEmpty()) return false
         val doc = PdfDocument()
         return try {
-            // Both sides on one white page at the card's real size, front on the left. Each side
-            // keeps its own shape inside its card-sized slot, so nothing is stretched.
-            val bitmaps = images.mapNotNull { decode(context, it) }
+            // Both sides the same way up, the same width, stacked flush: a pair of captures is
+            // never two identical shapes, and a card copy that shows one side turned and narrower
+            // than the other is worse than useless.
+            val bitmaps = images.mapNotNull { decode(context, it) }.map { upright(it) }
             if (bitmaps.isEmpty()) return false
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())
             page.canvas.drawColor(android.graphics.Color.WHITE)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            val slots = OutputMath.cardSlots(bitmaps.size, PAGE_W, PAGE_H)
+            val slots = OutputMath.cardStack(
+                IntArray(bitmaps.size) { bitmaps[it].width },
+                IntArray(bitmaps.size) { bitmaps[it].height },
+                PAGE_W,
+                PAGE_H
+            )
             bitmaps.forEachIndexed { index, bitmap ->
                 val slot = slots.getOrNull(index)
                 if (slot != null) {
-                    val box = OutputMath.fitInside(slot, bitmap.width, bitmap.height)
-                    page.canvas.drawBitmap(bitmap, null, RectF(box[0], box[1], box[2], box[3]), paint)
+                    // The slot is the side's own shape, so the card fills it edge to edge: no
+                    // white bars and nothing of the table around it.
+                    page.canvas.drawBitmap(bitmap, null, RectF(slot[0], slot[1], slot[2], slot[3]), paint)
                 }
                 bitmap.recycle()
             }
@@ -52,6 +60,21 @@ object CardPdf {
                 // ignore
             }
         }
+    }
+
+    /** A card is wider than it is tall: a side captured the other way up is turned to match. */
+    private fun upright(bitmap: Bitmap): Bitmap {
+        if (bitmap.height <= bitmap.width) return bitmap
+        val out = try {
+            Bitmap.createBitmap(
+                bitmap, 0, 0, bitmap.width, bitmap.height,
+                Matrix().apply { postRotate(90f) }, true
+            )
+        } catch (t: Throwable) {
+            return bitmap
+        }
+        if (out != bitmap) bitmap.recycle()
+        return out
     }
 
     private fun decode(context: Context, uri: Uri): Bitmap? = try {

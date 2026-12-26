@@ -160,6 +160,36 @@ object OutputMath {
         }
     }
 
+    /**
+     * Where each side of a card goes when the sides are stacked: the same width for both, one
+     * directly on the next with no gap, centred on the page, and never taller than the page.
+     * A pair that came out of two different captures has two different shapes; this is what makes
+     * them one consistent page instead of two rectangles with white around them.
+     */
+    fun cardStack(
+        widths: IntArray,
+        heights: IntArray,
+        pageW: Int = A4_W,
+        pageH: Int = A4_H,
+        cardW: Float = CARD_W
+    ): List<FloatArray> {
+        if (widths.isEmpty() || widths.size != heights.size) return emptyList()
+        if (widths.any { it <= 0 } || heights.any { it <= 0 }) return emptyList()
+        val full = widths.mapIndexed { i, w -> cardW * heights[i].toFloat() / w.toFloat() }
+        val total = full.sum()
+        if (total <= 0f) return emptyList()
+        val room = pageH - MARGIN * 2
+        val scale = if (total > room) room / total else 1f
+        val width = cardW * scale
+        val left = (pageW - width) / 2f
+        var top = (pageH - total * scale) / 2f
+        return full.map { h ->
+            val slot = floatArrayOf(left, top, left + width, top + h * scale)
+            top += h * scale
+            slot
+        }
+    }
+
     /** The rectangle an image takes inside [rect] keeping its own shape, centred in it. */
     fun fitInside(rect: FloatArray, imageW: Int, imageH: Int): FloatArray {
         val boxW = rect[2] - rect[0]

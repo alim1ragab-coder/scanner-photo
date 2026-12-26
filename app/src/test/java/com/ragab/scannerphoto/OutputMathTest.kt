@@ -176,4 +176,47 @@ class OutputMathTest {
         assertTrue("expected Scan_2026-12-26_1432 but was $name", name.matches(Regex("Scan_\\d{4}-\\d{2}-\\d{2}_\\d{4}")))
         assertEquals("Scan_2026-12-26_1432", name)
     }
+
+    // ---- the two sides of a card, on one page ----
+
+    @Test
+    fun theSidesOfACardStackFlushAtTheSameWidth() {
+        // a portrait side and a landscape side, the way two captures really come out
+        val slots = OutputMath.cardStack(intArrayOf(1200, 1600), intArrayOf(900, 800))
+        assertEquals(2, slots.size)
+        assertEquals(
+            "both sides the same width",
+            slots[0][2] - slots[0][0],
+            slots[1][2] - slots[1][0],
+            0.01f
+        )
+        assertEquals("no gap between them", slots[0][3], slots[1][1], 0.01f)
+        assertEquals(
+            "the first side keeps its own shape",
+            900f / 1200f,
+            (slots[0][3] - slots[0][1]) / (slots[0][2] - slots[0][0]),
+            0.001f
+        )
+        assertEquals(
+            "the second side keeps its own shape",
+            800f / 1600f,
+            (slots[1][3] - slots[1][1]) / (slots[1][2] - slots[1][0]),
+            0.001f
+        )
+    }
+
+    @Test
+    fun aTallCardPairStillFitsOnThePage() {
+        val slots = OutputMath.cardStack(intArrayOf(600, 600), intArrayOf(1400, 1400))
+        assertEquals(2, slots.size)
+        assertTrue("the stack starts on the page", slots[0][1] >= -0.01f)
+        assertTrue("the stack ends on the page", slots[1][3] <= OutputMath.A4_H + 0.01f)
+        assertEquals("still flush when scaled", slots[0][3], slots[1][1], 0.01f)
+        assertEquals(
+            "still one width",
+            slots[0][2] - slots[0][0],
+            slots[1][2] - slots[1][0],
+            0.01f
+        )
+    }
 }
