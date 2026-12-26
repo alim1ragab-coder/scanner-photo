@@ -140,11 +140,11 @@ object OutputMath {
     const val CARD_H = 153.1f
 
     /**
-     * The white border around a card pair, as a share of one card's width rather than a number of
-     * points: 5% of the card reads as a real margin and stays the same margin at any resolution
-     * or paper size.
+     * No margin around a card pair: he decided the image is cropped to the exact size of the front
+     * and the back, edge to edge. Kept as a named share rather than deleted, so the page, the
+     * slots and the image all read their margin from one place.
      */
-    const val CARD_BORDER_FRACTION = 0.05f
+    const val CARD_BORDER_FRACTION = 0f
 
     /** The border in points for a card of [cardW] points. */
     fun cardBorder(cardW: Float = CARD_W): Float = cardW * CARD_BORDER_FRACTION

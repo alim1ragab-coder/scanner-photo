@@ -221,23 +221,29 @@ class OutputMathTest {
     }
 
     @Test
-    fun aCardPageHasAnEvenWhiteBorderAroundThePair() {
+    fun aCardPageIsExactlyThePairWithNoMargin() {
         val widths = intArrayOf(1200, 1600)
         val heights = intArrayOf(900, 800)
-        val border = OutputMath.cardBorder()
         val page = OutputMath.cardPage(widths, heights)
-        val slots = OutputMath.cardStack(widths, heights, page.first, page.second, margin = border)
+        val slots = OutputMath.cardStack(
+            widths,
+            heights,
+            page.first,
+            page.second,
+            margin = OutputMath.cardBorder()
+        )
         assertEquals(2, slots.size)
-        // the same border on all four sides of the pair
-        assertEquals("left border", border, slots[0][0], 1f)
-        assertEquals("top border", border, slots[0][1], 1f)
-        assertEquals("right border", border, page.first - slots[0][2], 1f)
-        assertEquals("bottom border", border, page.second - slots[1][3], 1f)
-        // and the two sides are still flush against each other, as he asked
+        assertEquals("no border", 0f, OutputMath.cardBorder(), 0.001f)
+        // the pair starts at the corner of the page and ends at the far corner
+        assertEquals("starts at the left edge", 0f, slots[0][0], 1f)
+        assertEquals("starts at the top edge", 0f, slots[0][1], 1f)
+        assertEquals("fills the page width", page.first.toFloat(), slots[0][2], 1f)
+        assertEquals("ends at the bottom edge", page.second.toFloat(), slots[1][3], 1f)
+        // and the two sides are still flush against each other
         assertEquals("flush between the sides", slots[0][3], slots[1][1], 0.01f)
-        // the border is a share of the card, so it looks the same at any size
-        assertEquals(OutputMath.CARD_W * OutputMath.CARD_BORDER_FRACTION, border, 0.001f)
-        assertEquals("a bigger card gets a bigger border", 50f, OutputMath.cardBorder(1000f), 0.001f)
+        // the page is exactly one card wide and the two cards tall, nothing else
+        assertEquals("one card wide", 243, page.first)
+        assertEquals("two cards tall", 303, page.second)
     }
 
     @Test
