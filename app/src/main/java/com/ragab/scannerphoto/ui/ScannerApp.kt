@@ -488,7 +488,10 @@ fun ScannerApp(
             }
         )
 
-        if (showFormatChooser) {
+
+    }
+
+    if (showFormatChooser) {
             AlertDialog(
                 onDismissRequest = { showFormatChooser = false },
                 title = { Text("تحب الملف يطلع إيه؟") },
@@ -502,7 +505,9 @@ fun ScannerApp(
                                     .clickable {
                                         outputFormat = format
                                         showFormatChooser = false
-                                        onReviewDone()
+                                        runCatching { onReviewDone() }.onFailure {
+                                            notify("حصلت مشكلة وإحنا بنجهّز الملف. جرّب تاني.")
+                                        }
                                     }
                                     .padding(vertical = 12.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -528,7 +533,6 @@ fun ScannerApp(
                 }
             )
         }
-    }
 }
 
 @Composable
