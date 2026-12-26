@@ -547,7 +547,13 @@ fun ScannerApp(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { onCardBoth() }) { Text("الوش والضهر") }
+                Button(
+                    onClick = { onCardBoth() },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("الوش والضهر", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                }
             },
             dismissButton = {
                 TextButton(
@@ -555,7 +561,7 @@ fun ScannerApp(
                         onCardFrontOnly()
                         showFormatChooser = true
                     }
-                ) { Text("الوش بس") }
+                ) { Text("الوش بس", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         )
     }
@@ -575,47 +581,87 @@ fun ScannerApp(
     if (showFormatChooser) {
             AlertDialog(
                 onDismissRequest = { showFormatChooser = false },
-                title = { Text("تحب الملف يطلع إيه؟") },
+                // The title says what he is about to get, not what he is being asked.
+                title = {
+                    Column {
+                        Text(
+                            "هيتحفظ إيه؟",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            outcomeLine(outputFormat, quality, pageSize),
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
                 text = {
                     Column {
                         OutputFormat.values().forEach { format ->
+                            val selected = format == outputFormat
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        outputFormat = format
-                                        showFormatChooser = false
-                                        runCatching { onReviewDone() }.onFailure {
-                                            notify("حصلت مشكلة وإحنا بنجهّز الملف. جرّب تاني.")
-                                        }
-                                    }
-                                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    )
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { outputFormat = format }
+                                    .padding(vertical = 12.dp, horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    format.label,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                                        )
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline,
+                                            shape = CircleShape
+                                        )
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(
-                                    format.hint,
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        format.label,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        format.hint,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(12.dp))
                         Text("الجودة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutputQuality.values().forEach { option ->
                                 Pill(option.label, quality == option) { onQualityChange(option) }
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         Text("مقاس الصفحة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PdfPageSize.values().forEach { option ->
                                 Pill(option.label, pageSize == option) { onPageSizeChange(option) }
@@ -623,8 +669,26 @@ fun ScannerApp(
                         }
                     }
                 },
+                // One full-width primary that commits what is on the screen, and «إلغاء» demoted
+                // to a small text button under it. No row commits on a single tap any more.
                 confirmButton = {
-                    TextButton(onClick = { showFormatChooser = false }) { Text("إلغاء") }
+                    Button(
+                        onClick = {
+                            showFormatChooser = false
+                            runCatching { onReviewDone() }.onFailure {
+                                notify("حصلت مشكلة وإحنا بنجهّز الملف. جرّب تاني.")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("متابعة", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showFormatChooser = false }) {
+                        Text("إلغاء", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             )
         }
@@ -1734,3 +1798,11 @@ private fun CardPreviewDialog(
 
 /** What the save did: whether the scan was kept, and where a visible copy landed. */
 private class SaveOutcome(val ok: Boolean, val where: String?)
+
+/** What the current choices will produce, in one line, for the title of the output dialog. */
+private fun outcomeLine(format: OutputFormat, quality: OutputQuality, pageSize: PdfPageSize): String =
+    when (format) {
+        OutputFormat.PDF -> "ملف PDF · جودة ${quality.label} · ورق ${pageSize.label}"
+        OutputFormat.IMAGES -> "صور JPEG · جودة ${quality.label}"
+        OutputFormat.LONG -> "صورة واحدة طويلة · جودة ${quality.label}"
+    }

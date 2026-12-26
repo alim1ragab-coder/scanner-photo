@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.ragab.scannerphoto.ui
 
 import androidx.compose.foundation.Canvas
@@ -10,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -287,15 +290,33 @@ fun ReviewScreen(
                 CropBarItem("↻", "يمين") { rotatePage(1) }
                 CropBarItem("⛶", "تلقائي") { autoCrop() }
                 CropBarItem("▣", "كامل") { fullCrop() }
-                Box(
+                // A labelled primary action: he should never have to guess that a tick means
+                // "next", and it must not look disabled while it is the only way forward.
+                Surface(
+                    shape = RoundedCornerShape(23.dp),
+                    color = Color(0xFF19C6A8),
                     modifier = Modifier
-                        .size(46.dp)
-                        .raised(CircleShape, base = Color(0xFF19C6A8), elevation = 6.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = !busy) { step = ReviewStep.FILTER },
-                    contentAlignment = Alignment.Center
+                        .height(46.dp)
+                        .clickable(enabled = !busy) { step = ReviewStep.FILTER }
                 ) {
-                    Icon(Icons.Filled.Check, contentDescription = "التالي للفلاتر", tint = Color(0xFF062A2E))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = Color(0xFF062A2E),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "التالي",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF062A2E)
+                        )
+                    }
                 }
             }
         }
@@ -516,12 +537,15 @@ fun ReviewScreen(
             Spacer(Modifier.height(8.dp))
 
             // Clean horizontal filters strip
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Every filter is visible at once: wrapped, not scrolled. A chip cut off at the
+            // screen edge reads as a broken control, and in Arabic the rest of the row is off to
+            // the left where he has no reason to look for it.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                itemsIndexed(PageFilter.ordered(mode)) { _, item ->
+                PageFilter.ordered(mode).forEach { item ->
                     FilterChip(
                         selected = page?.filter == item,
                         onClick = { page?.let { replace(it.with(filter = item)) } },
