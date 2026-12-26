@@ -80,7 +80,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -256,6 +255,7 @@ fun ReviewScreen(
             ForceLtr {
             CropCanvas(
                 preview = preview,
+                pageKey = page?.id ?: "",
                 quad = page?.quad ?: PageEdit.initialQuad(),
                 unreadable = unreadable,
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
@@ -779,6 +779,7 @@ private fun PageThumb(
 @Composable
 private fun CropCanvas(
     preview: ImageBitmap?,
+    pageKey: Any,
     quad: FloatArray,
     unreadable: Boolean = false,
     modifier: Modifier = Modifier,
@@ -795,10 +796,16 @@ private fun CropCanvas(
     val bitmapW = preview?.width ?: 1
     val bitmapH = preview?.height ?: 1
 
-    var zoom by remember(preview) { mutableFloatStateOf(1f) }
-    var pan by remember(preview) { mutableStateOf(Offset.Zero) }
+    // A different page starts from the whole picture, not from the last page's zoom and pan.
+    var zoom by remember(pageKey, preview) { mutableFloatStateOf(1f) }
+    var pan by remember(pageKey, preview) { mutableStateOf(Offset.Zero) }
 
-    val mapping = CropMapping(
+    /**
+     * The mapping for the state as it is at this moment. Drawing, hit-testing, the drag and the
+     * magnifier all ask for it here, so none of them can keep using a mapping - or a fit rect -
+     * from an earlier frame.
+     */
+    fun cropMapping(): CropMapping = CropMapping(
         boxWidth = box.width.toFloat(),
         boxHeight = box.height.toFloat(),
         bitmapWidth = bitmapW,
@@ -807,6 +814,8 @@ private fun CropCanvas(
         panX = pan.x,
         panY = pan.y
     )
+
+    val mapping = cropMapping()
     val fitW = mapping.fitWidth
     val fitH = mapping.fitHeight
     val left = mapping.left
@@ -856,36 +865,37 @@ private fun CropCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(zoom, pan, fitW, fitH, box) {
+                .pointerInput(preview, pageKey, box) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var grabbed = -1
-                        var bestDistance = touchRadius
-                        for (i in 0 until 8) {
-                            val dx = down.position.x - handleX(i)
-                            val dy = down.position.y - handleY(i)
-                            val distance = hypot(dx, dy)
-                            if (distance <= bestDistance) {
-                                bestDistance = distance
-                                grabbed = i
-                            }
-                        }
+                        // Hit-test through a mapping and a quad read now, not the ones captured
+                        // when this block was built: after one drag the captured quad is a frame
+                        // behind, which put the handles where the corners used to be.
+                        val live = cropMapping()
+                        val grabbed = CropMapping.nearestHandle(
+                            live,
+                            latestQuad,
+                            down.position.x,
+                            down.position.y,
+                            touchRadius
+                        )
                         active = grabbed
                         if (grabbed >= 0) {
                             down.consume()
                             val startQuad = latestQuad.copyOf()
-                            val startImageX = imageX(down.position.x)
-                            val startImageY = imageY(down.position.y)
+                            val startImageX = live.imageX(down.position.x)
+                            val startImageY = live.imageY(down.position.y)
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
                                 change.consume()
-                                if (fitW <= 0f || fitH <= 0f) continue
+                                val now = cropMapping()
+                                if (now.fitWidth <= 0f || now.fitHeight <= 0f) continue
                                 val next = startQuad.copyOf()
                                 if (grabbed < 4) {
-                                    var nx = imageX(change.position.x).coerceIn(0f, 1f)
-                                    var ny = imageY(change.position.y).coerceIn(0f, 1f)
+                                    var nx = now.imageX(change.position.x).coerceIn(0f, 1f)
+                                    var ny = now.imageY(change.position.y).coerceIn(0f, 1f)
                                     when (grabbed) {
                                         0 -> {
                                             nx = nx.coerceAtMost(next[2] - 0.05f).coerceAtLeast(0f)
@@ -909,8 +919,8 @@ private fun CropCanvas(
                                 } else {
                                     // A midpoint drag slides the whole edge: both of its corners move together.
                                     val edge = grabbed - 4
-                                    val dx = imageX(change.position.x) - startImageX
-                                    val dy = imageY(change.position.y) - startImageY
+                                    val dx = now.imageX(change.position.x) - startImageX
+                                    val dy = now.imageY(change.position.y) - startImageY
                                     val a = edge
                                     val b = (edge + 1) % 4
                                     next[a * 2] = (startQuad[a * 2] + dx).coerceIn(0f, 1f)
@@ -1010,14 +1020,11 @@ private fun CropCanvas(
                 val lx = hx.coerceIn(margin, (box.width - margin).coerceAtLeast(margin))
                 val ly = (hy - loupeRadius * 2.1f).coerceIn(margin, (box.height - margin).coerceAtLeast(margin))
                 val magnification = 2.4f
-                val shownW = (loupeRadius * 2f) / (mapping.fitScale * zoom * magnification)
-                val shownH = (loupeRadius * 2f) / (mapping.fitScale * zoom * magnification)
-                // The magnifier looks at the same point the handle is drawn at, through the same
-                // mapping, so it can never show a different part of the picture.
-                val imgCx = imageX(hx) * bitmapW
-                val imgCy = imageY(hy) * bitmapH
-                val srcX = (imgCx - shownW / 2f).coerceIn(0f, (bitmapW - shownW).coerceAtLeast(0f))
-                val srcY = (imgCy - shownH / 2f).coerceIn(0f, (bitmapH - shownH).coerceAtLeast(0f))
+                // The loupe draws the very same picture, with the very same rectangle, that the
+                // canvas draws: moved so the handle lands in the middle of the loupe and blown up.
+                // There is no second source rectangle to get wrong and nothing to clamp at the
+                // edges, so it cannot show a different part of the photo than the one the handle
+                // is standing on.
                 val clip = Path().apply {
                     addOval(
                         Rect(
@@ -1027,13 +1034,16 @@ private fun CropCanvas(
                     )
                 }
                 clipPath(clip) {
-                    drawImage(
-                        image = image,
-                        srcOffset = IntOffset(srcX.toInt(), srcY.toInt()),
-                        srcSize = IntSize(shownW.toInt().coerceAtLeast(1), shownH.toInt().coerceAtLeast(1)),
-                        dstOffset = IntOffset((lx - loupeRadius).toInt(), (ly - loupeRadius).toInt()),
-                        dstSize = IntSize((loupeRadius * 2f).toInt(), (loupeRadius * 2f).toInt())
-                    )
+                    withTransform({
+                        translate(lx - hx, ly - hy)
+                        scale(magnification, magnification, pivot = Offset(lx, ly))
+                    }) {
+                        drawImage(
+                            image = image,
+                            dstOffset = IntOffset(left.toInt(), top.toInt()),
+                            dstSize = IntSize(fitW.toInt(), fitH.toInt())
+                        )
+                    }
                 }
                 drawCircle(Color.White, loupeRadius, Offset(lx, ly), style = Stroke(width = lineWidth * 1.6f))
                 drawLine(

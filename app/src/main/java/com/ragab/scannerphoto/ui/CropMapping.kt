@@ -1,5 +1,7 @@
 package com.ragab.scannerphoto.ui
 
+import kotlin.math.hypot
+
 /**
  * The one place that maps between the screen and the photo in the crop step.
  *
@@ -45,6 +47,30 @@ class CropMapping(
     val pixelsPerImageY: Float get() = fitHeight * zoom
 
     companion object {
+        /**
+         * The handle whose drawn position is closest to [x], [y] within [radius], or -1 when the
+         * finger is not near one. It reads the quad it is given, so a caller that passes the quad
+         * as it is now can never grab a handle where it used to be.
+         */
+        fun nearestHandle(
+            mapping: CropMapping,
+            quad: FloatArray,
+            x: Float,
+            y: Float,
+            radius: Float
+        ): Int {
+            var best = -1
+            var bestDistance = radius
+            for (i in 0 until 8) {
+                val distance = hypot(x - handleX(mapping, quad, i), y - handleY(mapping, quad, i))
+                if (distance <= bestDistance) {
+                    bestDistance = distance
+                    best = i
+                }
+            }
+            return best
+        }
+
         /** Position of handle [index]: 0..3 corners, 4..7 the midpoint of edge index-4. */
         fun handleX(mapping: CropMapping, quad: FloatArray, index: Int): Float = if (index < 4) {
             mapping.screenX(quad[index * 2])
