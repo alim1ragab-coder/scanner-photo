@@ -12,24 +12,39 @@ import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The CamScanner-style filters, in the order they are offered. */
-enum class PageFilter(val label: String) {
-    MAGIC("سحري"),
-    ORIGINAL("أصلي"),
-    LIGHTEN("تفتيح"),
-    TEXT("توضيح نص"),
-    GRAY("رمادي"),
-    BW("أبيض وأسود"),
-    SHARPEN("حاد"),
-    OUTLINE("مخطط");
+/** Two families of looks: pages, and ordinary photographs. */
+enum class PageMode(val label: String) { DOCUMENT("مستند"), PHOTO("صورة") }
+
+/**
+ * The looks, in the order they are offered inside each mode.
+ * SMART and PHOTO_SMART are the one-tap "make it right" results; the rest are choices.
+ */
+enum class PageFilter(val label: String, val mode: PageMode) {
+    SMART("ذكي", PageMode.DOCUMENT),
+    MAGIC("سحري", PageMode.DOCUMENT),
+    ORIGINAL("أصلي", PageMode.DOCUMENT),
+    LIGHTEN("تفتيح", PageMode.DOCUMENT),
+    TEXT("توضيح نص", PageMode.DOCUMENT),
+    GRAY("رمادي", PageMode.DOCUMENT),
+    BW("أبيض وأسود", PageMode.DOCUMENT),
+    SHARPEN("حاد", PageMode.DOCUMENT),
+    OUTLINE("مخطط", PageMode.DOCUMENT),
+    PHOTO_SMART("ذكي", PageMode.PHOTO),
+    PHOTO_NATURAL("طبيعي", PageMode.PHOTO),
+    PHOTO_VIVID("حيوي", PageMode.PHOTO),
+    PHOTO_WARM("دافي", PageMode.PHOTO),
+    PHOTO_COOL("بارد", PageMode.PHOTO),
+    PHOTO_BW("أبيض وأسود", PageMode.PHOTO);
 
     companion object {
-        val ordered = listOf(MAGIC, ORIGINAL, LIGHTEN, TEXT, GRAY, BW, SHARPEN, OUTLINE)
+        fun ordered(mode: PageMode) = values().filter { it.mode == mode }
+        fun firstOf(mode: PageMode) = if (mode == PageMode.PHOTO) PHOTO_SMART else SMART
     }
 }
 
@@ -41,14 +56,36 @@ enum class PageFilter(val label: String) {
 class PageEdit(
     val uri: Uri,
     val rotation: Int = 0,
-    val filter: PageFilter = PageFilter.MAGIC,
-    val quad: FloatArray = fullQuad()
+    val filter: PageFilter = PageFilter.SMART,
+    val quad: FloatArray = initialQuad(),
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val sharpen: Float = 0f
 ) {
-    fun with(rotation: Int = this.rotation, filter: PageFilter = this.filter, quad: FloatArray = this.quad) =
-        PageEdit(uri, rotation, filter, quad)
+    fun with(
+        rotation: Int = this.rotation,
+        filter: PageFilter = this.filter,
+        quad: FloatArray = this.quad,
+        brightness: Float = this.brightness,
+        contrast: Float = this.contrast,
+        sharpen: Float = this.sharpen
+    ) = PageEdit(uri, rotation, filter, quad, brightness, contrast, sharpen)
+
+    /** True while the frame is still the untouched default, so detection may replace it. */
+    fun hasInitialQuad(): Boolean {
+        val base = initialQuad()
+        for (i in quad.indices) if (abs(quad[i] - base[i]) > 0.005f) return false
+        return true
+    }
+
+    /** True when the manual controls are doing anything. */
+    val adjusted: Boolean get() = brightness != 0f || contrast != 0f || sharpen != 0f
 
     companion object {
         fun fullQuad() = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+
+        /** A frame inset a little from the edges, so the review screen opens on a visible quad. */
+        fun initialQuad() = floatArrayOf(0.03f, 0.03f, 0.97f, 0.03f, 0.97f, 0.97f, 0.03f, 0.97f)
     }
 }
 
@@ -118,16 +155,18 @@ object PageEditor {
         val loaded = load(context, page.uri, MAX_SIDE) ?: return null
         val rotated = rotate(loaded, page.rotation)
         val cropped = warp(rotated, page.quad)
-        return filter(cropped, page.filter)
+        val filtered = filter(cropped, page.filter)
+        return adjust(filtered, page.brightness, page.contrast, page.sharpen)
     }
 
     // ---- crop -------------------------------------------------------------
 
+    /** The default frame sits a hair inside the picture; that is still "no crop". */
     private fun isFullQuad(quad: FloatArray): Boolean =
-        quad[0] <= 0.002f && quad[1] <= 0.002f &&
-            quad[2] >= 0.998f && quad[3] <= 0.002f &&
-            quad[4] >= 0.998f && quad[5] >= 0.998f &&
-            quad[6] <= 0.002f && quad[7] >= 0.998f
+        quad[0] <= 0.04f && quad[1] <= 0.04f &&
+            quad[2] >= 0.96f && quad[3] <= 0.04f &&
+            quad[4] >= 0.96f && quad[5] >= 0.96f &&
+            quad[6] <= 0.04f && quad[7] >= 0.96f
 
     /**
      * Maps the crop quadrilateral onto a straight rectangle, so a photo taken at an angle
@@ -229,6 +268,7 @@ object PageEditor {
         val source = IntArray(w * h)
         bitmap.getPixels(source, 0, w, 0, 0, w, h)
         val pixels = when (filter) {
+            PageFilter.SMART -> smartDocument(source, w, h)
             PageFilter.MAGIC -> magic(source)
             PageFilter.LIGHTEN -> lighten(source)
             PageFilter.TEXT -> text(source)
@@ -236,6 +276,12 @@ object PageEditor {
             PageFilter.BW -> blackAndWhite(source)
             PageFilter.SHARPEN -> sharpen(source, w, h)
             PageFilter.OUTLINE -> outline(source, w, h)
+            PageFilter.PHOTO_SMART -> smartPhoto(source, w, h)
+            PageFilter.PHOTO_NATURAL -> photoTone(source, 1.04f, 1.05f, 1f, 1f)
+            PageFilter.PHOTO_VIVID -> photoTone(source, 1.10f, 1.38f, 1f, 1f)
+            PageFilter.PHOTO_WARM -> photoTone(source, 1.05f, 1.12f, 1.06f, 0.95f)
+            PageFilter.PHOTO_COOL -> photoTone(source, 1.05f, 1.12f, 0.95f, 1.07f)
+            PageFilter.PHOTO_BW -> photoMono(source, 1.08f)
             PageFilter.ORIGINAL -> source
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -370,6 +416,513 @@ object PageEditor {
         val t = ((value - low) / (high - low)).coerceIn(0f, 1f)
         val smooth = t * t * (3f - 2f * t)
         return (smooth * 255f).roundToInt().coerceIn(0, 255)
+    }
+
+    // ---- smart enhancement ------------------------------------------------
+
+    /** Paper brightness with the ink blurred away: the lighting, as the page would look blank. */
+    private fun background(luma: FloatArray, w: Int, h: Int, blurFrac: Float): FloatArray {
+        val f = 8
+        val sw = max(1, w / f)
+        val sh = max(1, h / f)
+        val small = FloatArray(sw * sh)
+        for (y in 0 until sh) {
+            for (x in 0 until sw) {
+                var sum = 0f
+                var n = 0
+                for (dy in 0 until f) {
+                    val py = y * f + dy
+                    if (py >= h) break
+                    for (dx in 0 until f) {
+                        val px = x * f + dx
+                        if (px >= w) break
+                        sum += luma[py * w + px]
+                        n++
+                    }
+                }
+                small[y * sw + x] = if (n > 0) sum / n else 0f
+            }
+        }
+        val blurred = boxBlur(small, sw, sh, max(1, (min(sw, sh) * blurFrac).toInt()))
+        val out = FloatArray(w * h)
+        for (y in 0 until h) {
+            val gy = (y + 0.5f) / f - 0.5f
+            val y0 = floor(gy).toInt().coerceIn(0, sh - 1)
+            val y1 = (y0 + 1).coerceAtMost(sh - 1)
+            val fy = (gy - y0).coerceIn(0f, 1f)
+            for (x in 0 until w) {
+                val gx = (x + 0.5f) / f - 0.5f
+                val x0 = floor(gx).toInt().coerceIn(0, sw - 1)
+                val x1 = (x0 + 1).coerceAtMost(sw - 1)
+                val fx = (gx - x0).coerceIn(0f, 1f)
+                val top = blurred[y0 * sw + x0] * (1f - fx) + blurred[y0 * sw + x1] * fx
+                val bottom = blurred[y1 * sw + x0] * (1f - fx) + blurred[y1 * sw + x1] * fx
+                out[y * w + x] = top * (1f - fy) + bottom * fy
+            }
+        }
+        return out
+    }
+
+    /**
+     * Shadow removal: every pixel is raised by how much darker the paper around it is, and the same
+     * amount is added to all three channels, so the page flattens without the colours going strange.
+     */
+    private fun flatten(src: IntArray, w: Int, h: Int, strength: Float, maxGain: Float, blurFrac: Float): IntArray {
+        val luma = lumaChannel(src)
+        val bg = background(luma, w, h, blurFrac)
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val gain = (255f / max(bg[i], 12f)).coerceIn(1f, maxGain)
+            val delta = ((luma[i] * gain).coerceAtMost(255f) - luma[i]) * strength
+            val p = src[i]
+            out[i] = (0xFF shl 24) or
+                (clamp(((p shr 16) and 0xFF) + delta) shl 16) or
+                (clamp(((p shr 8) and 0xFF) + delta) shl 8) or
+                clamp((p and 0xFF) + delta)
+        }
+        return out
+    }
+
+    /** 3x3 median on brightness only, carried back onto the colour: creases and grain go, edges stay. */
+    private fun medianLuma(src: IntArray, w: Int, h: Int): IntArray {
+        val luma = lumaChannel(src)
+        val out = IntArray(src.size)
+        val window = IntArray(9)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var n = 0
+                for (dy in -1..1) {
+                    val py = (y + dy).coerceIn(0, h - 1)
+                    for (dx in -1..1) {
+                        val px = (x + dx).coerceIn(0, w - 1)
+                        window[n++] = luma[py * w + px].toInt()
+                    }
+                }
+                window.sort()
+                val delta = window[4] - luma[y * w + x]
+                val p = src[y * w + x]
+                out[y * w + x] = (0xFF shl 24) or
+                    (clamp(((p shr 16) and 0xFF) + delta) shl 16) or
+                    (clamp(((p shr 8) and 0xFF) + delta) shl 8) or
+                    clamp((p and 0xFF) + delta)
+            }
+        }
+        return out
+    }
+
+    /** How much fine detail the picture carries: a screen photo sits high, a paper page low. */
+    private fun hfMetric(src: IntArray, w: Int, h: Int): Float {
+        if (w < 3 || h < 3) return 0f
+        val luma = lumaChannel(src)
+        var sum = 0.0
+        var n = 0
+        var y = 1
+        while (y < h - 1) {
+            var x = 1
+            while (x < w - 1) {
+                val i = y * w + x
+                sum += abs(4 * luma[i] - luma[i - 1] - luma[i + 1] - luma[i - w] - luma[i + w]).toDouble()
+                n++
+                x += 2
+            }
+            y += 2
+        }
+        return if (n == 0) 0f else (sum / n).toFloat()
+    }
+
+    /** Moiré: soften the fine grid a phone camera picks up off a monitor, brightness only. */
+    private fun deperiod(src: IntArray, w: Int, h: Int, strength: Float): IntArray {
+        val luma = lumaChannel(src)
+        val blurred = boxBlur(luma, w, h, 1)
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val delta = (blurred[i] - luma[i]) * strength
+            val p = src[i]
+            out[i] = (0xFF shl 24) or
+                (clamp(((p shr 16) and 0xFF) + delta) shl 16) or
+                (clamp(((p shr 8) and 0xFF) + delta) shl 8) or
+                clamp((p and 0xFF) + delta)
+        }
+        return out
+    }
+
+    /** Percentile stretch: paper to white, ink stays where it is. */
+    private fun stretch(src: IntArray, pLo: Float, pHi: Float, maxGain: Float, target: Float): IntArray {
+        val hist = IntArray(256)
+        for (p in src) hist[lumaAt(p)]++
+        val total = src.size
+        val loTarget = (total * pLo / 100f).toInt()
+        val hiTarget = (total * pHi / 100f).toInt()
+        var lo = 0
+        var hi = 255
+        var acc = 0
+        for (i in 0..255) {
+            acc += hist[i]
+            if (acc >= loTarget) {
+                lo = i
+                break
+            }
+        }
+        acc = 0
+        for (i in 0..255) {
+            acc += hist[i]
+            if (acc >= hiTarget) {
+                hi = i
+                break
+            }
+        }
+        if (hi - lo < 2) return src
+        val gain = min(maxGain, target / (hi - lo).toFloat())
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            out[i] = (0xFF shl 24) or
+                (clamp((((p shr 16) and 0xFF) - lo) * gain) shl 16) or
+                (clamp((((p shr 8) and 0xFF) - lo) * gain) shl 8) or
+                clamp(((p and 0xFF) - lo) * gain)
+        }
+        return out
+    }
+
+    /** Unsharp mask on brightness only, so colours never fringe. */
+    private fun unsharpLuma(src: IntArray, w: Int, h: Int, amount: Float): IntArray {
+        val luma = lumaChannel(src)
+        val blurred = boxBlur(luma, w, h, 1)
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val delta = (luma[i] - blurred[i]) * amount
+            val p = src[i]
+            out[i] = (0xFF shl 24) or
+                (clamp(((p shr 16) and 0xFF) + delta) shl 16) or
+                (clamp(((p shr 8) and 0xFF) + delta) shl 8) or
+                clamp((p and 0xFF) + delta)
+        }
+        return out
+    }
+
+    private fun gammaLut(src: IntArray, gamma: Float): IntArray {
+        val lut = IntArray(256) { clamp(255f * Math.pow(it / 255.0, gamma.toDouble()).toFloat()) }
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            out[i] = (0xFF shl 24) or (lut[(p shr 16) and 0xFF] shl 16) or
+                (lut[(p shr 8) and 0xFF] shl 8) or lut[p and 0xFF]
+        }
+        return out
+    }
+
+    private fun saturateLut(src: IntArray, amount: Float): IntArray {
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            val r = ((p shr 16) and 0xFF).toFloat()
+            val g = ((p shr 8) and 0xFF).toFloat()
+            val b = (p and 0xFF).toFloat()
+            val grey = (r * 0.299f + g * 0.587f + b * 0.114f)
+            out[i] = (0xFF shl 24) or (clamp(grey + (r - grey) * amount) shl 16) or
+                (clamp(grey + (g - grey) * amount) shl 8) or clamp(grey + (b - grey) * amount)
+        }
+        return out
+    }
+
+    /** Grey-world white balance: a grey wall photographed under a yellow lamp comes back grey. */
+    private fun whiteBalance(src: IntArray): IntArray {
+        var sr = 0.0
+        var sg = 0.0
+        var sb = 0.0
+        for (p in src) {
+            sr += (p shr 16) and 0xFF
+            sg += (p shr 8) and 0xFF
+            sb += p and 0xFF
+        }
+        val n = max(1, src.size).toDouble()
+        val mean = (sr + sg + sb) / (3.0 * n)
+        val gr = (mean / max(sr / n, 1.0)).coerceIn(0.88, 1.15).toFloat()
+        val gg = (mean / max(sg / n, 1.0)).coerceIn(0.88, 1.15).toFloat()
+        val gb = (mean / max(sb / n, 1.0)).coerceIn(0.88, 1.15).toFloat()
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            out[i] = (0xFF shl 24) or
+                (clamp(((p shr 16) and 0xFF) * gr) shl 16) or
+                (clamp(((p shr 8) and 0xFF) * gg) shl 8) or
+                clamp((p and 0xFF) * gb)
+        }
+        return out
+    }
+
+    /** The one-tap page: shadows off, creases and grain off, moiré off, paper white, ink crisp. */
+    private fun smartDocument(src: IntArray, w: Int, h: Int): IntArray {
+        var out = flatten(src, w, h, 1f, 2.6f, 0.10f)
+        out = medianLuma(out, w, h)
+        if (hfMetric(out, w, h) > 20f) {
+            out = deperiod(out, w, h, 0.40f)
+            out = medianLuma(out, w, h)
+        }
+        out = stretch(out, 2f, 98f, 3.6f, 252f)
+        out = gammaLut(out, 1.14f)
+        out = unsharpLuma(out, w, h, 0.70f)
+        return out
+    }
+
+    /** The one-tap photograph: even light, true colour, gentle noise and moiré control, a little bite. */
+    private fun smartPhoto(src: IntArray, w: Int, h: Int): IntArray {
+        var out = flatten(src, w, h, 0.75f, 1.9f, 0.12f)
+        out = whiteBalance(out)
+        if (hfMetric(out, w, h) > 18f) out = deperiod(out, w, h, 0.28f)
+        out = saturateLut(out, 1.18f)
+        out = stretch(out, 1f, 99f, 1.5f, 250f)
+        out = gammaLut(out, 0.94f)
+        out = unsharpLuma(out, w, h, 0.55f)
+        return out
+    }
+
+    /** Photo looks: tone curve, saturation, and a warm or cool cast, all cheap LUT work. */
+    private fun photoTone(src: IntArray, contrast: Float, saturation: Float, warm: Float, cool: Float): IntArray {
+        val lut = IntArray(256) { clamp((it - 128) * contrast + 128f) }
+        val out = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            out[i] = (0xFF shl 24) or
+                (clamp(lut[(p shr 16) and 0xFF] * warm) shl 16) or
+                (lut[(p shr 8) and 0xFF] shl 8) or
+                clamp(lut[p and 0xFF] * cool)
+        }
+        return saturateLut(out, saturation)
+    }
+
+    private fun photoMono(src: IntArray, contrast: Float): IntArray {
+        val out = IntArray(src.size)
+        val lut = IntArray(256) { clamp((it - 128) * contrast + 128f) }
+        for (i in src.indices) {
+            val v = lut[lumaAt(src[i])]
+            out[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        return out
+    }
+
+    /**
+     * The manual controls on top of any look: brightness, contrast, sharpen.
+     * Returns the same bitmap when nothing is set, so the preview never copies for nothing.
+     */
+    fun adjust(bitmap: Bitmap, brightness: Float, contrast: Float, sharpen: Float): Bitmap {
+        if (brightness == 0f && contrast == 0f && sharpen == 0f) return bitmap
+        val w = bitmap.width
+        val h = bitmap.height
+        val src = IntArray(w * h)
+        bitmap.getPixels(src, 0, w, 0, 0, w, h)
+        val factor = if (contrast >= 0f) 1f + contrast * 1.1f else 1f + contrast * 0.7f
+        val offset = brightness * 70f
+        val lut = IntArray(256) { clamp((it - 128) * factor + 128f + offset) }
+        var out = IntArray(src.size)
+        for (i in src.indices) {
+            val p = src[i]
+            out[i] = (0xFF shl 24) or (lut[(p shr 16) and 0xFF] shl 16) or
+                (lut[(p shr 8) and 0xFF] shl 8) or lut[p and 0xFF]
+        }
+        if (sharpen > 0f) out = unsharpLuma(out, w, h, sharpen * 1.2f)
+        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        result.setPixels(out, 0, w, 0, 0, w, h)
+        return result
+    }
+
+    private fun lumaChannel(src: IntArray): FloatArray {
+        val out = FloatArray(src.size)
+        for (i in src.indices) out[i] = lumaAt(src[i]).toFloat()
+        return out
+    }
+
+    private fun lumaAt(p: Int): Int =
+        (((p shr 16) and 0xFF) * 77 + ((p shr 8) and 0xFF) * 150 + (p and 0xFF) * 29) shr 8
+
+    /** Separable box blur with a running sum: O(n) whatever the radius. */
+    private fun boxBlur(src: FloatArray, w: Int, h: Int, radius: Int): FloatArray {
+        if (radius < 1) return src.copyOf()
+        val k = radius * 2 + 1
+        val tmp = FloatArray(w * h)
+        val out = FloatArray(w * h)
+        for (y in 0 until h) {
+            val row = y * w
+            var sum = 0f
+            for (x in -radius..radius) sum += src[row + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[row + x] = sum / k
+                sum += src[row + (x + radius + 1).coerceIn(0, w - 1)] - src[row + (x - radius).coerceIn(0, w - 1)]
+            }
+        }
+        for (x in 0 until w) {
+            var sum = 0f
+            for (y in -radius..radius) sum += tmp[y.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = sum / k
+                sum += tmp[(y + radius + 1).coerceIn(0, h - 1) * w + x] - tmp[(y - radius).coerceIn(0, h - 1) * w + x]
+            }
+        }
+        return out
+    }
+
+    // ---- edge detection ---------------------------------------------------
+
+    /**
+     * Finds the paper in the picture so the review screen opens with the frame already on it.
+     * Works on a small copy: the biggest bright blob, as four corners. Returns null when the
+     * picture does not look like a page on a darker surface, and the caller keeps its default.
+     */
+    fun detectQuad(context: Context, uri: Uri, rotation: Int): FloatArray? {
+        val small = load(context, uri, 360) ?: return null
+        val bitmap = rotate(small, rotation)
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 48 || h < 48) return null
+        val src = IntArray(w * h)
+        bitmap.getPixels(src, 0, w, 0, 0, w, h)
+        val luma = boxBlur(lumaChannel(src), w, h, 2)
+        val threshold = otsu(luma)
+        val mask = BooleanArray(w * h) { luma[it] > threshold }
+        val seen = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+
+        var bestStart = -1
+        var bestArea = 0
+        var bestMinX = 0
+        var bestMaxX = 0
+        var bestMinY = 0
+        var bestMaxY = 0
+        for (start in 0 until w * h) {
+            if (!mask[start] || seen[start]) continue
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            seen[start] = true
+            var area = 0
+            var minX = w
+            var maxX = 0
+            var minY = h
+            var maxY = 0
+            while (head < tail) {
+                val i = queue[head++]
+                area++
+                val x = i % w
+                val y = i / w
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+                if (x > 0 && mask[i - 1] && !seen[i - 1]) { seen[i - 1] = true; queue[tail++] = i - 1 }
+                if (x < w - 1 && mask[i + 1] && !seen[i + 1]) { seen[i + 1] = true; queue[tail++] = i + 1 }
+                if (y > 0 && mask[i - w] && !seen[i - w]) { seen[i - w] = true; queue[tail++] = i - w }
+                if (y < h - 1 && mask[i + w] && !seen[i + w]) { seen[i + w] = true; queue[tail++] = i + w }
+            }
+            if (area > bestArea) {
+                bestArea = area
+                bestStart = start
+                bestMinX = minX
+                bestMaxX = maxX
+                bestMinY = minY
+                bestMaxY = maxY
+            }
+        }
+        if (bestStart < 0) return null
+        // The blob has to look like a page: a filled shape, not the surface around it.
+        val frameArea = ((bestMaxX - bestMinX + 1).toFloat() * (bestMaxY - bestMinY + 1)) / (w * h).toFloat()
+        val fill = bestArea / ((bestMaxX - bestMinX + 1).toFloat() * (bestMaxY - bestMinY + 1))
+        var borders = 0
+        if (bestMinX <= 1) borders++
+        if (bestMaxX >= w - 2) borders++
+        if (bestMinY <= 1) borders++
+        if (bestMaxY >= h - 2) borders++
+        if (borders >= 3 || fill < 0.55f || frameArea < 0.2f || frameArea > 0.9f) return null
+
+        // walk that blob again, this time keeping its own pixels
+        val blob = BooleanArray(w * h)
+        var head = 0
+        var tail = 0
+        queue[tail++] = bestStart
+        blob[bestStart] = true
+        var sumMin = Int.MAX_VALUE
+        var sumMax = Int.MIN_VALUE
+        var diffMin = Int.MAX_VALUE
+        var diffMax = Int.MIN_VALUE
+        var tl = bestStart
+        var tr = bestStart
+        var br = bestStart
+        var bl = bestStart
+        while (head < tail) {
+            val i = queue[head++]
+            val x = i % w
+            val y = i / w
+            val sum = x + y
+            val diff = x - y
+            if (sum < sumMin) { sumMin = sum; tl = i }
+            if (sum > sumMax) { sumMax = sum; br = i }
+            if (diff > diffMax) { diffMax = diff; tr = i }
+            if (diff < diffMin) { diffMin = diff; bl = i }
+            if (x > 0 && mask[i - 1] && !blob[i - 1]) { blob[i - 1] = true; queue[tail++] = i - 1 }
+            if (x < w - 1 && mask[i + 1] && !blob[i + 1]) { blob[i + 1] = true; queue[tail++] = i + 1 }
+            if (y > 0 && mask[i - w] && !blob[i - w]) { blob[i - w] = true; queue[tail++] = i - w }
+            if (y < h - 1 && mask[i + w] && !blob[i + w]) { blob[i + w] = true; queue[tail++] = i + w }
+        }
+
+        val corners = intArrayOf(tl, tr, br, bl)
+        val quad = FloatArray(8)
+        var cx = 0f
+        var cy = 0f
+        for (k in 0 until 4) {
+            cx += (corners[k] % w) / 4f
+            cy += (corners[k] / w) / 4f
+        }
+        for (k in 0 until 4) {
+            val x = (corners[k] % w).toFloat()
+            val y = (corners[k] / w).toFloat()
+            // a hair outward, so the paper edge sits inside the frame rather than on it
+            val nx = x + (x - cx) * 0.02f
+            val ny = y + (y - cy) * 0.02f
+            quad[k * 2] = (nx / w).coerceIn(0f, 1f)
+            quad[k * 2 + 1] = (ny / h).coerceIn(0f, 1f)
+        }
+        val area = polygonArea(quad)
+        if (area < 0.15f || area > 0.995f) return null
+        return quad
+    }
+
+    private fun polygonArea(quad: FloatArray): Float {
+        var sum = 0f
+        for (i in 0 until 4) {
+            val x1 = quad[i * 2]
+            val y1 = quad[i * 2 + 1]
+            val x2 = quad[((i + 1) % 4) * 2]
+            val y2 = quad[((i + 1) % 4) * 2 + 1]
+            sum += x1 * y2 - x2 * y1
+        }
+        return abs(sum) / 2f
+    }
+
+    /** Otsu's threshold on the brightness histogram. */
+    private fun otsu(values: FloatArray): Float {
+        val hist = IntArray(256)
+        for (v in values) hist[v.toInt().coerceIn(0, 255)]++
+        val total = values.size
+        var sum = 0.0
+        for (i in 0..255) sum += i.toDouble() * hist[i]
+        var sumB = 0.0
+        var wB = 0
+        var best = 0.0
+        var threshold = 128
+        for (t in 0..255) {
+            wB += hist[t]
+            if (wB == 0) continue
+            val wF = total - wB
+            if (wF == 0) break
+            sumB += t.toDouble() * hist[t]
+            val mB = sumB / wB
+            val mF = (sum - sumB) / wF
+            val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
+            if (between > best) {
+                best = between
+                threshold = t
+            }
+        }
+        return threshold.toFloat()
     }
 
     // ---- output -----------------------------------------------------------
