@@ -8,8 +8,8 @@
   f6aa33875f674a7b0d640b69a8a1b708941f82e349c1b90cf8f575b74741862e).
 
 ## Signing
-- Upload keystore: `/workspace/scanner/keys/upload.jks`, alias `scanner`, store+key password `ScannerPhoto2026`,
-  validity 10000 days. Every APK handed over must be signed with it so updates install over each other.
+- Upload keystore: stored outside the repo (`upload.jks`, alias `scanner`, password redacted — keep in GitHub Secrets only).
+  Every APK handed over must be signed with it so updates install over each other.
 - CI cannot sign yet: the vault GitHub token is a fine-grained PAT scoped to selected repos, so it cannot
   create repos, push to a new one, or write Actions secrets. Until a token with repo admin exists, CI's
   artifact is debug-signed and is re-signed locally with `bash /workspace/sign.sh`.

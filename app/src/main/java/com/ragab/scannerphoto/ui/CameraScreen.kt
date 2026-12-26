@@ -147,6 +147,7 @@ fun CameraScreen(
     // Live edge detection: a few frames a second on a small copy. Any failure just leaves
     // the plain preview with no quad, and the shutter never waits for it.
     DisposableEffect(controller) {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
         var frames = 0
         try {
             controller.setImageAnalysisAnalyzer(
@@ -158,8 +159,9 @@ fun CameraScreen(
                         return@Analyzer
                     }
                     liveBusy = true
+                    val rotation = image.imageInfo.rotationDegrees
                     val bitmap = try {
-                        lumaBitmap(image)
+                        lumaBitmap(image, rotation)
                     } catch (t: Throwable) {
                         null
                     } finally {
@@ -169,20 +171,27 @@ fun CameraScreen(
                         liveBusy = false
                         return@Analyzer
                     }
-                    Thread {
+                    executor.execute {
                         val found = try {
                             val width = 360
                             val height = (width * bitmap.height.toFloat() / bitmap.width.toFloat())
                                 .toInt().coerceAtLeast(48)
                             val small = Bitmap.createScaledBitmap(bitmap, width, height, true)
-                            PageEditor.detectQuadFromBitmap(small)
+                            try {
+                                PageEditor.detectQuadFromBitmap(small)
+                            } finally {
+                                if (small != bitmap) small.recycle()
+                            }
                         } catch (t: Throwable) {
                             null
+                        } finally {
+                            bitmap.recycle()
                         }
-                        bitmap.recycle()
-                        liveQuad = found
-                        liveBusy = false
-                    }.start()
+                        ContextCompat.getMainExecutor(context).execute {
+                            liveQuad = found
+                            liveBusy = false
+                        }
+                    }
                 }
             )
         } catch (t: Throwable) {
@@ -194,6 +203,7 @@ fun CameraScreen(
             } catch (t: Throwable) {
                 // nothing to clean up
             }
+            executor.shutdownNow()
         }
     }
 
@@ -299,10 +309,18 @@ fun CameraScreen(
                     .border(4.dp, Color.White, CircleShape)
                     .clickable(enabled = !capturing) {
                         capturing = true
-                        shoot(context, controller, onCaptured) { message ->
-                            capturing = false
-                            onError(message)
-                        }
+                        shoot(
+                            context = context,
+                            controller = controller,
+                            onCaptured = { uri ->
+                                capturing = false
+                                onCaptured(uri)
+                            },
+                            onFailed = { message ->
+                                capturing = false
+                                onError(message)
+                            }
+                        )
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -379,7 +397,7 @@ private fun shoot(
  * The brightness channel of a camera frame as a bitmap. Detection only needs luma, and this
  * avoids depending on any YUV conversion helper, so it works the same on every device.
  */
-private fun lumaBitmap(image: androidx.camera.core.ImageProxy): Bitmap? = try {
+private fun lumaBitmap(image: androidx.camera.core.ImageProxy, rotationDegrees: Int): Bitmap? = try {
     val plane = image.planes[0]
     val width = image.width
     val height = image.height
@@ -400,7 +418,15 @@ private fun lumaBitmap(image: androidx.camera.core.ImageProxy): Bitmap? = try {
                 pixels[y * width + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
             }
         }
-        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        val raw = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        if (rotationDegrees % 360 != 0) {
+            val m = android.graphics.Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+            val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+            if (rotated != raw) raw.recycle()
+            rotated
+        } else {
+            raw
+        }
     }
 } catch (t: Throwable) {
     null

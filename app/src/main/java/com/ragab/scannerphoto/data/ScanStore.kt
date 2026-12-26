@@ -31,7 +31,9 @@ class ScanStore(context: Context) {
     fun imagesFor(id: String): List<File> =
         (dir.listFiles() ?: emptyArray())
             .filter { it.isFile && it.name.startsWith("$id-") && it.name.endsWith(".jpg") }
-            .sortedBy { it.name }
+            .sortedBy { file ->
+                file.name.removePrefix("$id-").removeSuffix(".jpg").toIntOrNull() ?: Int.MAX_VALUE
+            }
 
     fun newId(): String = UUID.randomUUID().toString().replace("-", "")
 

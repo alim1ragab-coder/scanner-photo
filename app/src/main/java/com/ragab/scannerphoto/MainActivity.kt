@@ -130,7 +130,9 @@ class MainActivity : ComponentActivity() {
         page.quad.joinToString(","),
         page.brightness.toString(),
         page.contrast.toString(),
-        page.sharpen.toString()
+        page.sharpen.toString(),
+        page.card.toString(),
+        page.id
     ).joinToString("|")
 
     private fun decodePage(raw: String): PageEdit? = try {
@@ -146,7 +148,9 @@ class MainActivity : ComponentActivity() {
                 quad = quad,
                 brightness = parts[4].toFloat(),
                 contrast = parts[5].toFloat(),
-                sharpen = parts[6].toFloat()
+                sharpen = parts[6].toFloat(),
+                card = parts.getOrNull(7)?.toBooleanStrictOrNull() ?: false,
+                id = parts.getOrNull(8)?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
             )
         }
     } catch (t: Throwable) {
@@ -205,7 +209,10 @@ class MainActivity : ComponentActivity() {
                         if (chosen.card) openCamera(Target.CARD_FRONT) else openCamera(Target.SCAN)
                     },
                     onReviewChange = { reviewPages = it },
-                    onReviewCancel = { reviewPages = null },
+                    onReviewCancel = {
+                        reviewPages = null
+                        resetCardFlow()
+                    },
                     onReviewAddMore = { galleryLauncher.launch("image/*") },
                     onReviewShootMore = { openCamera(Target.REVIEW_PAGE) },
                     onReviewDone = { finishReview(reviewPages ?: emptyList()) },
@@ -214,6 +221,9 @@ class MainActivity : ComponentActivity() {
                     onCameraClose = {
                         cameraOpen = false
                         preset = ToolPreset.PLAIN
+                        if (target == Target.CARD_FRONT || target == Target.CARD_BACK) {
+                            target = Target.SCAN
+                        }
                     },
                     onCameraError = { message ->
                         cameraOpen = false
@@ -226,32 +236,55 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun resetCardFlow() {
+        cardFrontUri = null
+        cardFront = null
+        cardBack = null
+        cardAwaitingBack = false
+        cardBackReview = false
+        cardAsk = false
+        cardPreview = false
+    }
+
     private fun openCamera(next: Target) {
+        if (next == Target.SCAN) resetCardFlow()
         target = next
         errorText = null
         cameraOpen = true
     }
 
     private fun handleCapture(uri: Uri) {
-        cameraOpen = false
         when (target) {
             Target.SCAN -> {
-                val picture = if (preset.stamp) Stamper.stamp(applicationContext, uri) ?: uri else uri
-                // Batch: the next page is ready straight away, and the count shows on the preview.
-                reviewPages = (reviewPages ?: emptyList()) + PageEdit(
-                    picture,
-                    filter = preset.filter ?: PageFilter.PHOTO_SMART
-                )
-                cameraOpen = true
+                val activePreset = preset
+                if (activePreset.stamp) {
+                    lifecycleScope.launch {
+                        val picture = withContext(Dispatchers.IO) {
+                            Stamper.stamp(applicationContext, uri) ?: uri
+                        }
+                        reviewPages = (reviewPages ?: emptyList()) + PageEdit(
+                            picture,
+                            filter = activePreset.filter ?: PageFilter.PHOTO_SMART
+                        )
+                    }
+                } else {
+                    // Batch: keep camera open and ready for the next page straight away.
+                    reviewPages = (reviewPages ?: emptyList()) + PageEdit(
+                        uri,
+                        filter = activePreset.filter ?: PageFilter.PHOTO_SMART
+                    )
+                }
                 target = Target.SCAN
             }
 
             Target.REVIEW_PAGE -> {
+                cameraOpen = false
                 reviewPages = (reviewPages ?: emptyList()) + PageEdit(uri)
                 target = Target.SCAN
             }
 
             Target.CARD_FRONT -> {
+                cameraOpen = false
                 // The card goes through the same crop -> filter review as any other page.
                 cardFrontUri = uri
                 cardAwaitingBack = true
@@ -260,6 +293,7 @@ class MainActivity : ComponentActivity() {
             }
 
             Target.CARD_BACK -> {
+                cameraOpen = false
                 cardBackReview = true
                 reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART, card = true))
                 target = Target.SCAN
@@ -390,6 +424,8 @@ class MainActivity : ComponentActivity() {
                 if (f.name.startsWith("page-") && f.name.endsWith(".jpg")) f.delete()
                 if (f.name.startsWith("import-") && f.name.endsWith(".jpg")) f.delete()
                 if (f.name.startsWith("shot-") && f.name.endsWith(".jpg")) f.delete()
+                if (f.name.startsWith("stamp-") && f.name.endsWith(".jpg")) f.delete()
+                if (f.name.startsWith("long-") && f.name.endsWith(".jpg")) f.delete()
             }
         } catch (t: Throwable) {
             // ignore

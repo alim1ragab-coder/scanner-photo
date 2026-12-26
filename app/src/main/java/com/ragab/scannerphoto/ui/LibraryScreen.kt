@@ -132,8 +132,8 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            file.absolutePath,
-                            fontSize = 9.5.sp,
+                            "محفوظ داخل التطبيق · جاهز للمشاركة",
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             textAlign = TextAlign.Start

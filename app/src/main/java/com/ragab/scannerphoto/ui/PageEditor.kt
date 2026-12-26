@@ -63,7 +63,8 @@ class PageEdit(
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val sharpen: Float = 0f,
-    val card: Boolean = false
+    val card: Boolean = false,
+    val id: String = java.util.UUID.randomUUID().toString()
 ) {
     fun with(
         rotation: Int = this.rotation,
@@ -71,8 +72,12 @@ class PageEdit(
         quad: FloatArray = this.quad,
         brightness: Float = this.brightness,
         contrast: Float = this.contrast,
-        sharpen: Float = this.sharpen
-    ) = PageEdit(uri, rotation, filter, quad, brightness, contrast, sharpen, card)
+        sharpen: Float = this.sharpen,
+        card: Boolean = this.card,
+        id: String = this.id
+    ) = PageEdit(uri, rotation, filter, quad, brightness, contrast, sharpen, card, id)
+
+    fun duplicate(): PageEdit = with(quad = quad.copyOf(), id = java.util.UUID.randomUUID().toString())
 
     /** True while the frame is still the untouched default, so detection may replace it. */
     fun hasInitialQuad(): Boolean {
@@ -118,9 +123,36 @@ object PageEditor {
         }
         val decoded = context.contentResolver.openInputStream(uri)
             ?.use { BitmapFactory.decodeStream(it, null, options) }
-        decoded?.let { shrink(it, maxSide) }
+            ?: return null
+        val oriented = applyExif(context, uri, decoded)
+        shrink(oriented, maxSide)
     } catch (t: Throwable) {
         null
+    }
+
+    private fun applyExif(context: Context, uri: Uri, bitmap: Bitmap): Bitmap = try {
+        val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
+            android.media.ExifInterface(stream).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            )
+        } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+        val matrix = Matrix()
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return bitmap
+        }
+        val out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (out != bitmap) bitmap.recycle()
+        out
+    } catch (t: Throwable) {
+        bitmap
     }
 
     private fun shrink(bitmap: Bitmap, maxSide: Int): Bitmap {

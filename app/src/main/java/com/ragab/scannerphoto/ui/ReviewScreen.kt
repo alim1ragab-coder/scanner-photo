@@ -148,7 +148,7 @@ fun ReviewScreen(
         if (detected != null) {
             latestPagesChange(
                 latestPages.map {
-                    if (it.uri == current.uri && it.hasInitialQuad()) it.with(quad = detected) else it
+                    if (it.id == current.id && it.hasInitialQuad()) it.with(quad = detected) else it
                 }
             )
         }
@@ -161,9 +161,9 @@ fun ReviewScreen(
     val scope = rememberCoroutineScope()
     var cropHint by remember { mutableStateOf<String?>(null) }
 
-    fun rotatePage(delta: Int) {
+    fun rotatePage(deltaTurns: Int) {
         page?.let { current ->
-            val next = ((current.rotation + delta) % 360 + 360) % 360
+            val next = ((current.rotation + deltaTurns) % 4 + 4) % 4
             replace(current.with(rotation = next))
         }
     }
@@ -171,7 +171,7 @@ fun ReviewScreen(
     fun duplicatePage() {
         val current = page ?: return
         val next = pages.toMutableList()
-        next.add(safeIndex + 1, current.with())
+        next.add(safeIndex + 1, current.duplicate())
         onPagesChange(next)
         index = safeIndex + 1
     }
@@ -265,13 +265,13 @@ fun ReviewScreen(
                     .size(44.dp)
                     .raised(CircleShape, base = Color(0xFF19C6A8), elevation = 6.dp)
                     .clip(CircleShape)
-                    .clickable { onDone() },
+                    .clickable(enabled = !busy) { onDone() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.Check, contentDescription = "تم", tint = Color.White)
             }
-            CropBarItem("↺", "يسار") { rotatePage(-90) }
-            CropBarItem("↻", "يمين") { rotatePage(90) }
+            CropBarItem("↺", "يسار") { rotatePage(-1) }
+            CropBarItem("↻", "يمين") { rotatePage(1) }
             CropBarItem("⛶", "القص التلقائي") { autoCrop() }
             CropBarItem("▣", "القص الكامل") { fullCrop() }
         }
@@ -469,7 +469,7 @@ fun ReviewScreen(
                     page = item,
                     selected = selected,
                     onClick = { index = itemIndex },
-                    modifier = Modifier.pointerInput(item.uri) {
+                    modifier = Modifier.pointerInput(item.id) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { dragAcc = 0f },
                             onDrag = { change, amount ->
@@ -477,7 +477,7 @@ fun ReviewScreen(
                                 dragAcc += amount.x
                                 val steps = (dragAcc / slotPx).roundToInt()
                                 if (steps != 0) {
-                                    val from = livePages.indexOfFirst { it.uri == item.uri }
+                                    val from = livePages.indexOfFirst { it.id == item.id }
                                     val to = (from + steps).coerceIn(0, livePages.lastIndex)
                                     if (from >= 0 && to != from) {
                                         onPagesChange(

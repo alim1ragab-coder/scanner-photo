@@ -20,13 +20,12 @@ import java.util.Locale
  */
 object Stamper {
 
+    private const val MAX_SIDE = 2200
+
     /** Returns the stamped copy, or null when the picture could not be read. */
     fun stamp(context: Context, source: Uri): Uri? {
-        val bitmap = try {
-            context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it) }
-        } catch (t: Throwable) {
-            null
-        } ?: return null
+        val bitmap = com.ragab.scannerphoto.ui.PageEditor.load(context, source, MAX_SIDE)
+            ?: return null
 
         val stamped = try {
             draw(bitmap)

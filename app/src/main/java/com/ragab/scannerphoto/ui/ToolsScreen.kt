@@ -109,7 +109,7 @@ fun ToolsScreen(onTool: (ToolAction) -> Unit) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -179,7 +179,11 @@ private fun ToolCell(tool: ToolItem, modifier: Modifier = Modifier, onClick: () 
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .raised(CircleShape, base = tool.tint.copy(alpha = 0.16f).compositeOver(Color.White), elevation = 4.dp)
+                .raised(
+                    CircleShape,
+                    base = tool.tint.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surface),
+                    elevation = 4.dp
+                )
                 .clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
