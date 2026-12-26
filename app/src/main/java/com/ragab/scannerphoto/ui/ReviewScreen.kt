@@ -117,8 +117,9 @@ fun ReviewScreen(
     var index by remember { mutableIntStateOf(0) }
     val safeIndex = index.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     val page = pages.getOrNull(safeIndex)
-    // Open straight into full-screen photo preview + bottom filter strip (like the user requested).
-    var step by remember { mutableStateOf(ReviewStep.FILTER) }
+    // Start on CROP so the user always sees and adjusts the paper/photo boundaries first,
+    // then moves straight to the full-screen FILTER preview -> Next (front/both or save).
+    var step by remember { mutableStateOf(ReviewStep.CROP) }
     var adjustOpen by remember { mutableStateOf(false) }
 
     val base by produceState<android.graphics.Bitmap?>(
@@ -214,13 +215,13 @@ fun ReviewScreen(
                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { step = ReviewStep.FILTER }) {
-                    Icon(Icons.Filled.Close, contentDescription = "رجوع", tint = Color.White)
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Filled.Close, contentDescription = "إلغاء", tint = Color.White)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("قص الحواف", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text("حدد حدود الصورة", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     Text(
-                        (if (detecting) "بندوّر على الحدود…" else cropHint ?: "اسحب الأركان على حدود الورقة أو البطاقة"),
+                        (if (detecting) "بندوّر على الحدود…" else cropHint ?: "اسحب الأركان على حدود الورقة أو الصورة"),
                         fontSize = 11.5.sp,
                         color = Color.White.copy(alpha = 0.72f)
                     )
@@ -260,7 +261,7 @@ fun ReviewScreen(
                         .clickable(enabled = !busy) { step = ReviewStep.FILTER },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Check, contentDescription = "تم القص", tint = Color(0xFF062A2E))
+                    Icon(Icons.Filled.Check, contentDescription = "التالي للفلاتر", tint = Color(0xFF062A2E))
                 }
             }
         }
@@ -276,8 +277,8 @@ fun ReviewScreen(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onCancel) {
-                Icon(Icons.Filled.Close, contentDescription = "إلغاء", tint = Color.White)
+            IconButton(onClick = { step = ReviewStep.CROP }) {
+                Icon(Icons.Filled.Close, contentDescription = "رجوع للقص", tint = Color.White)
             }
             if (pages.size > 1) {
                 Text(
