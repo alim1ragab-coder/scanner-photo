@@ -925,6 +925,32 @@ object PageEditor {
         return threshold.toFloat()
     }
 
+    /** Stacks the pages into one long picture, the way a long receipt or a list reads. */
+    fun mergeLong(pages: List<Bitmap>, gap: Int = 12): Bitmap? {
+        if (pages.isEmpty()) return null
+        val width = pages.maxOf { it.width }
+        val heights = pages.map { bmp ->
+            if (bmp.width == width) bmp.height else (bmp.height.toFloat() * width / bmp.width).roundToInt()
+        }
+        var total = gap * (pages.size - 1)
+        heights.forEach { total += it }
+        val maxHeight = 14000
+        val shrink = if (total > maxHeight) maxHeight.toFloat() / total else 1f
+        val outW = (width * shrink).roundToInt().coerceAtLeast(1)
+        val outH = (total * shrink).roundToInt().coerceAtLeast(1)
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        var y = 0f
+        pages.forEachIndexed { index, bmp ->
+            val drawH = heights[index] * shrink
+            canvas.drawBitmap(bmp, null, RectF(0f, y, outW.toFloat(), y + drawH), paint)
+            y += drawH + gap * shrink
+        }
+        return out
+    }
+
     // ---- output -----------------------------------------------------------
 
     fun saveJpeg(bitmap: Bitmap, out: File, quality: Int = 88): Boolean = try {
