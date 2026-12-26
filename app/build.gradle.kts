@@ -99,3 +99,8 @@ dependencies {
 tasks.matching { it.name == "assembleDebug" || it.name == "bundleRelease" }.configureEach {
     dependsOn("testDebugUnitTest")
 }
+
+// Show the detector's own gate table in the CI log, so a failing fixture explains itself.
+tasks.withType<Test>().configureEach {
+    testLogging { showStandardStreams = true }
+}
