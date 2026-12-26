@@ -97,6 +97,11 @@ import androidx.compose.ui.graphics.drawscope.clipPath
  * pick a filter, then export. Same destination as a scan (name → save → share).
  */
 @Composable
+private const val CARD_ASPECT = 1.585f
+
+/** What shape the tool expects: an ID card, or anything sane for a page. */
+private fun aspectFor(page: PageEdit): Float = if (page.card) CARD_ASPECT else 0f
+
 fun ReviewScreen(
     pages: List<PageEdit>,
     busy: Boolean,
@@ -137,7 +142,7 @@ fun ReviewScreen(
         if (!current.hasInitialQuad()) return@LaunchedEffect
         detecting = true
         val detected = withContext(Dispatchers.IO) {
-            PageEditor.detectQuad(context, current.uri, current.rotation)
+            PageEditor.detectQuad(context, current.uri, current.rotation, aspectFor(current))
         }
         detecting = false
         if (detected != null) {
@@ -182,7 +187,7 @@ fun ReviewScreen(
             detecting = true
             cropHint = "بندوّر على حدود الورقة…"
             val detected = withContext(Dispatchers.IO) {
-                PageEditor.detectQuad(context, current.uri, current.rotation)
+                PageEditor.detectQuad(context, current.uri, current.rotation, aspectFor(current))
             }
             detecting = false
             if (detected != null) {

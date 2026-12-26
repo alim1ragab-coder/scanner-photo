@@ -44,7 +44,6 @@ class MainActivity : ComponentActivity() {
 
     private var outcome by mutableStateOf<ScanOutcome?>(null)
     private var errorText by mutableStateOf<String?>(null)
-    private var askForBack by mutableStateOf(false)
     private var cardAsk by mutableStateOf(false)
     private var cardPreview by mutableStateOf(false)
     private var reviewPages by mutableStateOf<List<PageEdit>?>(null)
@@ -172,7 +171,6 @@ class MainActivity : ComponentActivity() {
                     store = store,
                     outcome = outcome,
                     errorText = errorText,
-                    askForBack = askForBack,
                     cardAsk = cardAsk,
                     cardPreview = cardPreview,
                     cardFrontPage = cardFront,
@@ -221,16 +219,6 @@ class MainActivity : ComponentActivity() {
                         cameraOpen = false
                         errorText = message
                     },
-                    onBackYes = {
-                        askForBack = false
-                        openCamera(Target.CARD_BACK)
-                    },
-                    onBackNo = {
-                        askForBack = false
-                        val front = cardFrontUri
-                        cardFrontUri = null
-                        finishCard(listOfNotNull(front))
-                    },
                     onErrorShown = { errorText = null },
                     onOutcomeHandled = { outcome = null }
                 )
@@ -267,13 +255,13 @@ class MainActivity : ComponentActivity() {
                 // The card goes through the same crop -> filter review as any other page.
                 cardFrontUri = uri
                 cardAwaitingBack = true
-                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART))
+                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART, card = true))
                 target = Target.SCAN
             }
 
             Target.CARD_BACK -> {
                 cardBackReview = true
-                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART))
+                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART, card = true))
                 target = Target.SCAN
             }
         }

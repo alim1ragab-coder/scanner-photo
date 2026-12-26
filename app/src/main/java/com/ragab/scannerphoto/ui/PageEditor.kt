@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import java.io.File
+import com.ragab.scannerphoto.data.OutputMath
 import com.ragab.scannerphoto.data.PdfPageSize
 import java.io.FileOutputStream
 import kotlin.math.abs
@@ -61,7 +62,8 @@ class PageEdit(
     val quad: FloatArray = initialQuad(),
     val brightness: Float = 0f,
     val contrast: Float = 0f,
-    val sharpen: Float = 0f
+    val sharpen: Float = 0f,
+    val card: Boolean = false
 ) {
     fun with(
         rotation: Int = this.rotation,
@@ -70,7 +72,7 @@ class PageEdit(
         brightness: Float = this.brightness,
         contrast: Float = this.contrast,
         sharpen: Float = this.sharpen
-    ) = PageEdit(uri, rotation, filter, quad, brightness, contrast, sharpen)
+    ) = PageEdit(uri, rotation, filter, quad, brightness, contrast, sharpen, card)
 
     /** True while the frame is still the untouched default, so detection may replace it. */
     fun hasInitialQuad(): Boolean {
@@ -769,14 +771,18 @@ object PageEditor {
      * Works on a small copy: the biggest bright blob, as four corners. Returns null when the
      * picture does not look like a page on a darker surface, and the caller keeps its default.
      */
-    fun detectQuad(context: Context, uri: Uri, rotation: Int): FloatArray? {
+    fun detectQuad(context: Context, uri: Uri, rotation: Int, targetAspect: Float = 0f): FloatArray? {
         val small = load(context, uri, 360) ?: return null
-        return detectQuadFromBitmap(rotate(small, rotation))
+        return detectQuadFromBitmap(rotate(small, rotation), targetAspect)
     }
 
     /** The same detection the crop screen trusts, for a live camera frame or any bitmap. */
-    fun detectQuadFromBitmap(bitmap: Bitmap): FloatArray? = try {
-        detectQuadBody(bitmap)
+    fun detectQuadFromBitmap(bitmap: Bitmap, targetAspect: Float = 0f): FloatArray? = try {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        EdgeDetector.detect(pixels, w, h, targetAspect)
     } catch (t: Throwable) {
         null
     }
@@ -978,13 +984,7 @@ object PageEditor {
         val doc = PdfDocument()
         return try {
             pages.forEachIndexed { index, bitmap ->
-                val pageW = if (pageSize == PdfPageSize.LETTER) 612 else PAGE_W
-                val pageH = when (pageSize) {
-                    PdfPageSize.LETTER -> 792
-                    PdfPageSize.FIT -> (pageW * bitmap.height.toFloat() / bitmap.width.toFloat()).toInt()
-                        .coerceAtLeast((MARGIN * 2).toInt() + 1)
-                    else -> PAGE_H
-                }
+                val (pageW, pageH) = OutputMath.pdfPage(pageSize, bitmap.width, bitmap.height)
                 val page = doc.startPage(
                     PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create()
                 )

@@ -101,6 +101,7 @@ import com.ragab.scannerphoto.AdsBanner
 import com.ragab.scannerphoto.R
 import com.ragab.scannerphoto.data.Exporter
 import com.ragab.scannerphoto.data.ScanDoc
+import com.ragab.scannerphoto.data.OutputMath
 import com.ragab.scannerphoto.data.OutputQuality
 import com.ragab.scannerphoto.data.PdfPageSize
 import com.ragab.scannerphoto.data.ScanStore
@@ -135,7 +136,6 @@ fun ScannerApp(
     store: ScanStore,
     outcome: ScanOutcome?,
     errorText: String?,
-    askForBack: Boolean,
     cardAsk: Boolean,
     cardPreview: Boolean,
     cardFrontPage: PageEdit?,
@@ -168,8 +168,6 @@ fun ScannerApp(
     onFlashChange: (FlashMode) -> Unit,
     onCaptured: (Uri) -> Unit,
     onCameraClose: () -> Unit,
-    onBackYes: () -> Unit,
-    onBackNo: () -> Unit,
     onCameraError: (String) -> Unit,
     onErrorShown: () -> Unit,
     onOutcomeHandled: () -> Unit
@@ -435,91 +433,6 @@ fun ScannerApp(
                 )
             }
         }
-    }
-
-    if (askForBack) {
-        AlertDialog(
-            onDismissRequest = onBackNo,
-            title = { Text("تحب تصوّر الضهر كمان؟") },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(
-                        painter = painterResource(R.drawable.art_card_back),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(132.dp).clip(RoundedCornerShape(16.dp))
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text("لو صوّرت الضهر، الوش والضهر هيتحطوا في نفس ملف الـ PDF.")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onBackYes) { Text("أيوه، صوّر الضهر") }
-            },
-            dismissButton = {
-                TextButton(onClick = onBackNo) { Text("لأ، الوش بس") }
-            }
-        )
-    }
-
-    renameTarget?.let { doc ->        RenameDialog(
-            initial = doc.name,
-            onDismiss = { renameTarget = null },
-            onConfirm = { newName ->
-                store.rename(doc.id, Exporter.stripPdf(Exporter.sanitize(newName)))
-                version++
-                renameTarget = null
-            }
-        )
-    }
-
-    deleteTarget?.let { doc ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف الملف؟") },
-            text = { Text("«${doc.name}» هيتحذف من التطبيق. النسخة اللي في التنزيلات مش هتتأثر.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    store.delete(doc.id)
-                    version++
-                    deleteTarget = null
-                }) {
-                    Text("حذف", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") }
-            }
-        )
-    }
-
-    if (showAbout) {
-        AlertDialog(
-            onDismissRequest = { showAbout = false },
-            title = { Text("Scan Photo Lite") },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(
-                        painter = painterResource(R.drawable.art_pdf_share),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp))
-                    )
-                    Spacer(Modifier.height(12.dp))
-                Text(
-                    "ماسح مستندات عربي بيحوّل ورقك لـ PDF نضيف.\n\n" +
-                        "الصور بتتعالج على جهازك، ومفيش أي رفع لأي سيرفر، ومفيش حساب.\n" +
-                        "الإعلان الوحيد بانر صغير تحت الصفحة الرئيسية.\n\n" +
-                        "الإصدار " + versionName()
-                )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAbout = false }) { Text("تمام") }
-            }
-        )
-
-
     }
 
     if (cardAsk) {
@@ -1304,10 +1217,7 @@ private fun RenameDialog(
     )
 }
 
-private fun defaultName(): String {
-    val fmt = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US)
-    return "Scan_" + fmt.format(Date())
-}
+private fun defaultName(): String = OutputMath.defaultName(Date())
 
 private fun cardName(): String {
     val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.US)

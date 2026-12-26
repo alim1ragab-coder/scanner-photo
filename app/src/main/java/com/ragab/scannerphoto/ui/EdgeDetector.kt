@@ -1,0 +1,251 @@
+package com.ragab.scannerphoto.ui
+
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Finds the page (or card) in a photo. Pure Kotlin over a plain ARGB buffer, so a JVM unit
+ * test can run it on a PNG without an emulator.
+ *
+ * It is deliberately conservative: when the best candidate is not a sane convex quadrilateral,
+ * or is too small, or its shape does not match the tool, it returns null and the caller keeps
+ * the full-frame quad. A wrong confident crop is worse than no crop.
+ */
+object EdgeDetector {
+
+    private const val MAX_SIDE = 360
+    private const val MIN_AREA_FRACTION = 0.15f
+    private const val MAX_AREA_FRACTION = 0.995f
+    private const val MIN_ANGLE = 55f
+    private const val MAX_ANGLE = 125f
+
+    /** [targetAspect] is width/height the tool expects; pass 0 for "any sane shape". */
+    fun detect(argb: IntArray, width: Int, height: Int, targetAspect: Float = 0f): FloatArray? {
+        if (width < 48 || height < 48 || argb.size < width * height) return null
+
+        val step = max(1, max(width, height) / MAX_SIDE)
+        val w = width / step
+        val h = height / step
+        if (w < 48 || h < 48) return null
+
+        val luma = IntArray(w * h)
+        for (y in 0 until h) {
+            val srcRow = y * step * width
+            val dstRow = y * w
+            for (x in 0 until w) {
+                val p = argb[srcRow + x * step]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                luma[dstRow + x] = (r * 299 + g * 587 + b * 114) / 1000
+            }
+        }
+
+        val blurred = boxBlur(luma, w, h)
+        val threshold = otsu(blurred)
+        val mask = BooleanArray(w * h) { blurred[it] > threshold }
+
+        val blob = largestBlob(mask, w, h) ?: return null
+        if (blob.count < (w * h * MIN_AREA_FRACTION).toInt()) return null
+
+        val quad = cornersOf(blob, w, h) ?: return null
+        if (!isConvex(quad)) return null
+        val area = polygonArea(quad)
+        if (area < MIN_AREA_FRACTION || area > MAX_AREA_FRACTION) return null
+        if (!anglesSane(quad)) return null
+        if (targetAspect > 0f && !aspectMatches(quad, w, h, targetAspect)) return null
+        return quad
+    }
+
+    private class Blob(val count: Int, val pixels: IntArray)
+
+    private fun largestBlob(mask: BooleanArray, w: Int, h: Int): Blob? {
+        val seen = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var best: Blob? = null
+        for (start in 0 until w * h) {
+            if (!mask[start] || seen[start]) continue
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            seen[start] = true
+            val members = ArrayList<Int>()
+            while (head < tail) {
+                val i = queue[head++]
+                members.add(i)
+                val x = i % w
+                val y = i / w
+                if (x > 0 && mask[i - 1] && !seen[i - 1]) { seen[i - 1] = true; queue[tail++] = i - 1 }
+                if (x < w - 1 && mask[i + 1] && !seen[i + 1]) { seen[i + 1] = true; queue[tail++] = i + 1 }
+                if (y > 0 && mask[i - w] && !seen[i - w]) { seen[i - w] = true; queue[tail++] = i - w }
+                if (y < h - 1 && mask[i + w] && !seen[i + w]) { seen[i + w] = true; queue[tail++] = i + w }
+            }
+            if (best == null || members.size > best.count) {
+                best = Blob(members.size, members.toIntArray())
+            }
+        }
+        return best
+    }
+
+    /** The four extreme points of the blob: the outer boundary of the sheet. */
+    private fun cornersOf(blob: Blob, w: Int, h: Int): FloatArray? {
+        if (blob.count < 4) return null
+        var tl = -1
+        var tr = -1
+        var br = -1
+        var bl = -1
+        var sumMin = Int.MAX_VALUE
+        var sumMax = Int.MIN_VALUE
+        var diffMin = Int.MAX_VALUE
+        var diffMax = Int.MIN_VALUE
+        for (index in blob.pixels) {
+            val x = index % w
+            val y = index / w
+            val sum = x + y
+            val diff = x - y
+            if (sum < sumMin) { sumMin = sum; tl = index }
+            if (sum > sumMax) { sumMax = sum; br = index }
+            if (diff > diffMax) { diffMax = diff; tr = index }
+            if (diff < diffMin) { diffMin = diff; bl = index }
+        }
+        if (tl < 0 || tr < 0 || br < 0 || bl < 0) return null
+        val corners = intArrayOf(tl, tr, br, bl)
+        val quad = FloatArray(8)
+        var cx = 0f
+        var cy = 0f
+        for (c in corners) {
+            cx += (c % w) / 4f
+            cy += (c / w) / 4f
+        }
+        for (k in 0 until 4) {
+            val x = (corners[k] % w).toFloat()
+            val y = (corners[k] / w).toFloat()
+            // a hair outward, so the paper edge sits just inside the frame
+            quad[k * 2] = ((x + (x - cx) * 0.02f) / w).coerceIn(0f, 1f)
+            quad[k * 2 + 1] = ((y + (y - cy) * 0.02f) / h).coerceIn(0f, 1f)
+        }
+        return quad
+    }
+
+    fun polygonArea(quad: FloatArray): Float {
+        var sum = 0f
+        for (i in 0 until 4) {
+            val x1 = quad[i * 2]
+            val y1 = quad[i * 2 + 1]
+            val x2 = quad[((i + 1) % 4) * 2]
+            val y2 = quad[((i + 1) % 4) * 2 + 1]
+            sum += x1 * y2 - x2 * y1
+        }
+        return abs(sum) / 2f
+    }
+
+    fun isConvex(quad: FloatArray): Boolean {
+        var sign = 0
+        for (i in 0 until 4) {
+            val ax = quad[i * 2]
+            val ay = quad[i * 2 + 1]
+            val bx = quad[((i + 1) % 4) * 2]
+            val by = quad[((i + 1) % 4) * 2 + 1]
+            val cx = quad[((i + 2) % 4) * 2]
+            val cy = quad[((i + 2) % 4) * 2 + 1]
+            val cross = (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
+            val s = if (cross > 0f) 1 else if (cross < 0f) -1 else 0
+            if (s == 0) return false
+            if (sign == 0) sign = s else if (s != sign) return false
+        }
+        return true
+    }
+
+    fun anglesSane(quad: FloatArray): Boolean {
+        for (i in 0 until 4) {
+            val prev = (i + 3) % 4
+            val next = (i + 1) % 4
+            val v1x = quad[prev * 2] - quad[i * 2]
+            val v1y = quad[prev * 2 + 1] - quad[i * 2 + 1]
+            val v2x = quad[next * 2] - quad[i * 2]
+            val v2y = quad[next * 2 + 1] - quad[i * 2 + 1]
+            val angle = Math.toDegrees(atan2((v1x * v2y - v1y * v2x).toDouble(), (v1x * v2x + v1y * v2y).toDouble()))
+            val a = abs(angle).toFloat()
+            if (a < MIN_ANGLE || a > MAX_ANGLE) return false
+        }
+        return true
+    }
+
+    /** The quad's long side over its short side, compared with what the tool expects. */
+    fun aspectOf(quad: FloatArray, width: Int, height: Int): Float {
+        fun side(a: Int, b: Int): Float {
+            val dx = (quad[a * 2] - quad[b * 2]) * width
+            val dy = (quad[a * 2 + 1] - quad[b * 2 + 1]) * height
+            return sqrt(dx * dx + dy * dy)
+        }
+        val top = side(0, 1)
+        val bottom = side(3, 2)
+        val left = side(0, 3)
+        val right = side(1, 2)
+        val horizontal = (top + bottom) / 2f
+        val vertical = (left + right) / 2f
+        if (horizontal <= 0f || vertical <= 0f) return 0f
+        return max(horizontal, vertical) / min(horizontal, vertical)
+    }
+
+    fun aspectMatches(quad: FloatArray, width: Int, height: Int, targetAspect: Float): Boolean {
+        val aspect = aspectOf(quad, width, height)
+        if (aspect <= 0f) return false
+        // cards and pages can be photographed either way up
+        val direct = abs(aspect - targetAspect) / targetAspect
+        val flipped = abs(aspect - 1f / targetAspect) * targetAspect
+        return min(direct, flipped) <= 0.28f
+    }
+
+    private fun boxBlur(src: IntArray, w: Int, h: Int): IntArray {
+        val out = IntArray(src.size)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0
+                var n = 0
+                for (dy in -1..1) {
+                    val yy = y + dy
+                    if (yy < 0 || yy >= h) continue
+                    for (dx in -1..1) {
+                        val xx = x + dx
+                        if (xx < 0 || xx >= w) continue
+                        sum += src[yy * w + xx]
+                        n++
+                    }
+                }
+                out[y * w + x] = sum / n
+            }
+        }
+        return out
+    }
+
+    private fun otsu(luma: IntArray): Int {
+        val hist = IntArray(256)
+        for (v in luma) hist[v.coerceIn(0, 255)]++
+        val total = luma.size
+        var sum = 0.0
+        for (i in 0 until 256) sum += i.toDouble() * hist[i]
+        var sumB = 0.0
+        var wB = 0
+        var best = 0.0
+        var threshold = 128
+        for (i in 0 until 256) {
+            wB += hist[i]
+            if (wB == 0) continue
+            val wF = total - wB
+            if (wF == 0) break
+            sumB += i.toDouble() * hist[i]
+            val mB = sumB / wB
+            val mF = (sum - sumB) / wF
+            val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
+            if (between > best) {
+                best = between
+                threshold = i
+            }
+        }
+        return threshold
+    }
+}
