@@ -210,7 +210,15 @@ fun ReviewScreen(
     fun rotatePage(deltaTurns: Int) {
         page?.let { current ->
             val next = ((current.rotation + deltaTurns) % 4 + 4) % 4
-            replace(current.with(rotation = next))
+            // The frame turns with the picture, or the corners end up over something he never
+            // framed. The quad lives in the picture's own normalised space, so it is the same
+            // quarter-turn either way.
+            replace(
+                current.with(
+                    rotation = next,
+                    quad = QuadMath.rotated(current.quad, deltaTurns)
+                )
+            )
         }
     }
 
@@ -1072,10 +1080,9 @@ private fun CropCanvas(
                 val ly = (hy - loupeRadius * 2.1f).coerceIn(margin, (box.height - margin).coerceAtLeast(margin))
                 val magnification = 2.4f
                 // The loupe draws the very same picture, with the very same rectangle, that the
-                // canvas draws: moved so the handle lands in the middle of the loupe and blown up.
-                // There is no second source rectangle to get wrong and nothing to clamp at the
-                // edges, so it cannot show a different part of the photo than the one the handle
-                // is standing on.
+                // canvas draws, put through the very same zoom and pan, and then magnified about
+                // the handle. So the crosshair stands on the corner itself - not on a corner
+                // 1.4 magnifications away from it, and not on the unzoomed picture at 6x.
                 val clip = Path().apply {
                     addOval(
                         Rect(
@@ -1086,8 +1093,12 @@ private fun CropCanvas(
                 }
                 clipPath(clip) {
                     withTransform({
-                        translate(lx - hx, ly - hy)
-                        scale(magnification, magnification, pivot = Offset(lx, ly))
+                        // Read bottom up: place the picture exactly as the canvas did, then blow
+                        // it up about the handle and bring the handle to the middle of the loupe.
+                        translate(lx - hx * magnification, ly - hy * magnification)
+                        scale(magnification, magnification, pivot = Offset.Zero)
+                        scale(zoom, zoom, pivot = Offset(centerX, centerY))
+                        translate(pan.x / zoom, pan.y / zoom)
                     }) {
                         drawImage(
                             image = image,

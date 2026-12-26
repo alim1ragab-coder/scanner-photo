@@ -22,6 +22,48 @@ object QuadMath {
         return shortestSide(quad) >= MIN_SIDE_FRACTION
     }
 
+    /**
+     * The quad after the picture is turned [turns] quarter-turns clockwise, in the same
+     * normalised space the quad lives in. A corner that was at the top left of the old frame is
+     * at the top right of the new one, and so on round.
+     *
+     * The corners are re-anchored afterwards so that index 0 is the top-left-most corner again:
+     * the crop screen's drag rules read corner 0 as top-left, and a rotation must not quietly
+     * turn the frame upside down under them.
+     */
+    fun rotated(quad: FloatArray, turns: Int): FloatArray {
+        val steps = ((turns % 4) + 4) % 4
+        if (quad.size != 8 || steps == 0) return quad.copyOf()
+        val points = FloatArray(8)
+        for (i in 0 until 4) {
+            var u = quad[i * 2]
+            var v = quad[i * 2 + 1]
+            repeat(steps) {
+                val turnedU = 1f - v
+                v = u
+                u = turnedU
+            }
+            points[i * 2] = u.coerceIn(0f, 1f)
+            points[i * 2 + 1] = v.coerceIn(0f, 1f)
+        }
+        var start = 0
+        var best = Float.MAX_VALUE
+        for (i in 0 until 4) {
+            val corner = points[i * 2] + points[i * 2 + 1]
+            if (corner < best) {
+                best = corner
+                start = i
+            }
+        }
+        val out = FloatArray(8)
+        for (i in 0 until 4) {
+            val from = (start + i) % 4
+            out[i * 2] = points[from * 2]
+            out[i * 2 + 1] = points[from * 2 + 1]
+        }
+        return out
+    }
+
     /** Shoelace area of the four corners, in normalised units. */
     fun polygonArea(quad: FloatArray): Float {
         var sum = 0f

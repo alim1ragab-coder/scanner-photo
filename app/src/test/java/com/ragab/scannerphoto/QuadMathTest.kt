@@ -98,4 +98,60 @@ class QuadMathTest {
             assertEquals(value, mapping.imageY(mapping.screenY(value)), 0.0001f)
         }
     }
+
+    // ---- turning the picture must turn the frame with it ----
+
+    private val frame = floatArrayOf(0.1f, 0.2f, 0.9f, 0.2f, 0.9f, 0.8f, 0.1f, 0.8f)
+
+    @Test
+    fun aQuarterTurnPutsEveryCornerOnTheNextSide() {
+        val turned = QuadMath.rotated(frame, 1)
+        // what was the top-left corner is now the top-right one, and round the frame
+        assertEquals(0.2f, turned[0], 0.001f)
+        assertEquals(0.1f, turned[1], 0.001f)
+        assertEquals(0.8f, turned[2], 0.001f)
+        assertEquals(0.1f, turned[3], 0.001f)
+        assertEquals(0.8f, turned[4], 0.001f)
+        assertEquals(0.9f, turned[5], 0.001f)
+        assertEquals(0.2f, turned[6], 0.001f)
+        assertEquals(0.9f, turned[7], 0.001f)
+        // corner 0 is still the top-left-most corner, so the drag rules keep their meaning
+        var best = 0
+        for (i in 0 until 4) {
+            if (turned[i * 2] + turned[i * 2 + 1] < turned[best * 2] + turned[best * 2 + 1]) best = i
+        }
+        assertEquals(0, best)
+        // the shape is the same shape
+        assertEquals(QuadMath.polygonArea(frame), QuadMath.polygonArea(turned), 0.001f)
+        assertTrue(QuadMath.isUsable(turned))
+    }
+
+    @Test
+    fun aHalfTurnOfAnEvenFrameChangesNothing() {
+        val turned = QuadMath.rotated(frame, 2)
+        for (i in frame.indices) assertEquals("value $i", frame[i], turned[i], 0.001f)
+    }
+
+    @Test
+    fun fourQuarterTurnsLeaveASkewedFrameWhereItWas() {
+        val skewed = floatArrayOf(0.12f, 0.28f, 0.82f, 0.04f, 0.97f, 0.62f, 0.12f, 0.95f)
+        var turned = skewed.copyOf()
+        repeat(4) { turned = QuadMath.rotated(turned, 1) }
+        for (i in skewed.indices) assertEquals("value $i", skewed[i], turned[i], 0.001f)
+        // and two quarter turns are the same as one half turn
+        val twice = QuadMath.rotated(QuadMath.rotated(skewed, 1), 1)
+        val half = QuadMath.rotated(skewed, 2)
+        for (i in skewed.indices) assertEquals("value $i", half[i], twice[i], 0.001f)
+    }
+
+    @Test
+    fun aTurnedFrameIsStillAUsableFrame() {
+        val skewed = floatArrayOf(0.12f, 0.28f, 0.82f, 0.04f, 0.97f, 0.62f, 0.12f, 0.95f)
+        for (turns in intArrayOf(-3, -1, 0, 1, 2, 3, 4, 5)) {
+            val turned = QuadMath.rotated(skewed, turns)
+            assertTrue("turns=$turns must stay usable", QuadMath.isUsable(turned))
+            for (value in turned) assertTrue("turns=$turns stayed in the frame", value in 0f..1f)
+            assertEquals("turns=$turns keeps the area", QuadMath.polygonArea(skewed), QuadMath.polygonArea(turned), 0.001f)
+        }
+    }
 }

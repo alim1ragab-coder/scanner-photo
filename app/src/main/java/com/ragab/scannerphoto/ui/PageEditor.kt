@@ -256,42 +256,13 @@ object PageEditor {
         // A degenerate quad (a corner dragged past its opposite, two corners on one point, a
         // handle at the frame edge) would ask for a zero-size bitmap and throw. Refuse it.
         if (!QuadMath.isUsable(quad)) return null
-        val w = src.width.toFloat()
-        val h = src.height.toFloat()
-        val x0 = quad[0] * w
-        val y0 = quad[1] * h
-        val x1 = quad[2] * w
-        val y1 = quad[3] * h
-        val x2 = quad[4] * w
-        val y2 = quad[5] * h
-        val x3 = quad[6] * w
-        val y3 = quad[7] * h
-
-        val outW = max(hypot(x1 - x0, y1 - y0), hypot(x2 - x3, y2 - y3)).roundToInt().coerceIn(32, 2200)
-        val outH = max(hypot(x3 - x0, y3 - y0), hypot(x2 - x1, y2 - y1)).roundToInt().coerceIn(32, 2200)
-
-        // unit square -> quad, in source pixels
-        val dx1 = x1 - x2
-        val dx2 = x3 - x2
-        val dx3 = x0 - x1 + x2 - x3
-        val dy1 = y1 - y2
-        val dy2 = y3 - y2
-        val dy3 = y0 - y1 + y2 - y3
-        val den = dx1 * dy2 - dx2 * dy1
-        var g = 0f
-        var hh = 0f
-        if (abs(dx3) > 0.0001f || abs(dy3) > 0.0001f) {
-            if (abs(den) > 0.000001f) {
-                g = (dx3 * dy2 - dx2 * dy3) / den
-                hh = (dx1 * dy3 - dx3 * dy1) / den
-            }
-        }
-        val a = x1 - x0 + g * x1
-        val b = x3 - x0 + hh * x3
-        val c = x0
-        val d = y1 - y0 + g * y1
-        val e = y3 - y0 + hh * y3
-        val f = y0
+        // Four-point transform: the quad becomes a straight page of the shape its own edges
+        // say, and every output pixel asks the transform where it came from. Nothing here takes
+        // the axis-aligned bounds of the quad - that is what would leave the page tilted.
+        val size = WarpMath.outputSize(quad, src.width, src.height)
+        val outW = size[0]
+        val outH = size[1]
+        val t = WarpMath.transform(quad, src.width, src.height)
 
         val srcPixels = IntArray(src.width * src.height)
         src.getPixels(srcPixels, 0, src.width, 0, 0, src.width, src.height)
@@ -302,10 +273,10 @@ object PageEditor {
             val v = (py + 0.5f) / outH
             for (px in 0 until outW) {
                 val u = (px + 0.5f) / outW
-                val wgt = g * u + hh * v + 1f
+                val wgt = t[6] * u + t[7] * v + 1f
                 if (abs(wgt) < 0.000001f) continue
-                val sx = (a * u + b * v + c) / wgt - 0.5f
-                val sy = (d * u + e * v + f) / wgt - 0.5f
+                val sx = (t[0] * u + t[1] * v + t[2]) / wgt - 0.5f
+                val sy = (t[3] * u + t[4] * v + t[5]) / wgt - 0.5f
                 if (sx < -1f || sy < -1f || sx > sw || sy > sh) continue
                 out[py * outW + px] = sample(srcPixels, sw, sh, sx, sy)
             }

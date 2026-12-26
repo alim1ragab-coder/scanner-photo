@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
@@ -27,12 +28,16 @@ object Stamper {
         val bitmap = com.ragab.scannerphoto.ui.PageEditor.load(context, source, MAX_SIDE)
             ?: return null
 
+        // The stamped copy has no EXIF of its own, so the picture has to be upright before the
+        // stamp goes on - otherwise a photo taken with the phone turned reaches the crop screen
+        // lying on its side, with the frame and the detector working in the wrong space.
+        val upright = oriented(context, source, bitmap)
         val stamped = try {
-            draw(bitmap)
+            draw(upright)
         } catch (t: Throwable) {
             null
         }
-        bitmap.recycle()
+        upright.recycle()
         val result = stamped ?: return null
 
         val file = File(context.cacheDir, "stamp-${System.currentTimeMillis()}.jpg")
@@ -45,6 +50,40 @@ object Stamper {
         }
         result.recycle()
         return if (ok) Uri.fromFile(file) else null
+    }
+
+    /** The picture the right way up, whatever the phone's EXIF orientation says. */
+    private fun oriented(context: Context, source: Uri, bitmap: Bitmap): Bitmap {
+        return try {
+            val orientation = context.contentResolver.openInputStream(source)?.use { stream ->
+                android.media.ExifInterface(stream).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+            val matrix = Matrix()
+            when (orientation) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+                else -> return bitmap
+            }
+            val out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (out != bitmap) bitmap.recycle()
+            out
+        } catch (t: Throwable) {
+            bitmap
+        }
     }
 
     private fun draw(source: Bitmap): Bitmap {
