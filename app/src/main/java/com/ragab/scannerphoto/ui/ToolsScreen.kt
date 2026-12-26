@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -105,7 +106,10 @@ private val convertTools = listOf(
 @Composable
 fun ToolsScreen(onTool: (ToolAction) -> Unit) {
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item {
@@ -182,7 +186,7 @@ private fun ToolCell(tool: ToolItem, modifier: Modifier = Modifier, onClick: () 
                 painter = painterResource(tool.art),
                 contentDescription = tool.label,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(30.dp)
             )
         }
         Text(
