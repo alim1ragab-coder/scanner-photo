@@ -69,7 +69,7 @@ enum class ToolPreset(val filter: PageFilter?, val stamp: Boolean = false, val c
     SLIDES(PageFilter.OUTLINE),
     BOOKS(PageFilter.LIGHTEN),
     TIMESTAMP(PageFilter.PHOTO_SMART, stamp = true),
-    CARD(PageFilter.SMART, card = true)
+    CARD(PageFilter.PHOTO_SMART, card = true)
 }
 
 private data class ToolItem(

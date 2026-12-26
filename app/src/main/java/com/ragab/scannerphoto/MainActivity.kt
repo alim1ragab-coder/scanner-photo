@@ -254,6 +254,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleCapture(uri: Uri) {
+        cameraOpen = false
         when (target) {
             Target.SCAN -> {
                 val activePreset = preset
@@ -268,7 +269,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else {
-                    // Batch: keep camera open and ready for the next page straight away.
+                    // Close camera immediately so the user sees the captured photo full-screen right away.
                     reviewPages = (reviewPages ?: emptyList()) + PageEdit(
                         uri,
                         filter = activePreset.filter ?: PageFilter.PHOTO_SMART
@@ -278,24 +279,21 @@ class MainActivity : ComponentActivity() {
             }
 
             Target.REVIEW_PAGE -> {
-                cameraOpen = false
-                reviewPages = (reviewPages ?: emptyList()) + PageEdit(uri)
+                reviewPages = (reviewPages ?: emptyList()) + PageEdit(uri, filter = PageFilter.PHOTO_SMART)
                 target = Target.SCAN
             }
 
             Target.CARD_FRONT -> {
-                cameraOpen = false
-                // The card goes through the same crop -> filter review as any other page.
+                // Card starts in Photo mode and goes through full-screen review -> Next asks front/both.
                 cardFrontUri = uri
                 cardAwaitingBack = true
-                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART, card = true))
+                reviewPages = listOf(PageEdit(uri, filter = PageFilter.PHOTO_SMART, card = true))
                 target = Target.SCAN
             }
 
             Target.CARD_BACK -> {
-                cameraOpen = false
                 cardBackReview = true
-                reviewPages = listOf(PageEdit(uri, filter = PageFilter.SMART, card = true))
+                reviewPages = listOf(PageEdit(uri, filter = PageFilter.PHOTO_SMART, card = true))
                 target = Target.SCAN
             }
         }

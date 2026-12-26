@@ -328,7 +328,7 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(60.dp)
                         .clip(CircleShape)
-                        .background(if (capturing) Color(0xFF9D1923) else Color.White)
+                        .background(if (capturing) Color(0xFFF26D5B) else Color.White)
                 )
             }
             Spacer(Modifier.height(10.dp))

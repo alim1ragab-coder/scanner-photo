@@ -20,8 +20,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Two families of looks: pages, and ordinary photographs. */
-enum class PageMode(val label: String) { DOCUMENT("مستند"), PHOTO("صورة") }
+/** Two families of looks: ordinary photographs (default), and documents. */
+enum class PageMode(val label: String) { PHOTO("صورة"), DOCUMENT("مستند") }
 
 /**
  * The looks, in the order they are offered inside each mode.
@@ -180,11 +180,19 @@ object PageEditor {
         return out
     }
 
-    /** Rotated, filtered bitmap without the crop applied: what the review screen draws. */
+    /** Rotated, filtered bitmap without the crop applied: what the crop screen draws. */
     fun previewBase(context: Context, page: PageEdit, maxSide: Int = 1100): Bitmap? {
         val loaded = load(context, page.uri, maxSide) ?: return null
         val rotated = rotate(loaded, page.rotation)
         return filter(rotated, page.filter)
+    }
+
+    /** Rotated, cropped, filtered bitmap: what the full-screen filter step draws. */
+    fun previewCropped(context: Context, page: PageEdit, maxSide: Int = 1280): Bitmap? {
+        val loaded = load(context, page.uri, maxSide) ?: return null
+        val rotated = rotate(loaded, page.rotation)
+        val cropped = warp(rotated, page.quad)
+        return filter(cropped, page.filter)
     }
 
     /** Full-size page, ready to print. */

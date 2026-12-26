@@ -10,46 +10,46 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 
-/** Deep red / warm white, the same family as the app illustrations. */
-val Brand = Color(0xFF9D1923)
-val BrandDeep = Color(0xFF6E1119)
-val BrandMist = Color(0xFFF7E3E3)
-val Clay = Color(0xFFB4653C)
-val Ink = Color(0xFF1E1517)
-val Paper = Color(0xFFFAF6F1)
+/** Deep navy / crisp teal / cool slate — matches the new aperture scanner icon. */
+val Brand = Color(0xFF0D6E7A)
+val BrandDeep = Color(0xFF0F2027)
+val BrandMist = Color(0xFFDDF3F2)
+val Clay = Color(0xFFF26D5B)
+val Ink = Color(0xFF102027)
+val Paper = Color(0xFFF4F7F9)
 
 private val LightColors = lightColorScheme(
     primary = Brand,
     onPrimary = Color.White,
     primaryContainer = BrandMist,
-    onPrimaryContainer = BrandDeep,
+    onPrimaryContainer = Color(0xFF0A4750),
     secondary = Clay,
     onSecondary = Color.White,
     background = Paper,
     onBackground = Ink,
     surface = Color.White,
     onSurface = Ink,
-    surfaceVariant = Color(0xFFF0E8E4),
-    onSurfaceVariant = Color(0xFF574C4A),
-    outline = Color(0xFFE2D8D2),
-    error = Color(0xFFB3261E)
+    surfaceVariant = Color(0xFFE7EFF2),
+    onSurfaceVariant = Color(0xFF4B6068),
+    outline = Color(0xFFD2DFE4),
+    error = Color(0xFFD64545)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFF0A0A5),
-    onPrimary = Color(0xFF4A0A10),
-    primaryContainer = Color(0xFF6E1119),
-    onPrimaryContainer = Color(0xFFFFD9DB),
-    secondary = Color(0xFFE7B393),
-    onSecondary = Color(0xFF3A1A08),
-    background = Color(0xFF141011),
-    onBackground = Color(0xFFEDE4E2),
-    surface = Color(0xFF1D1718),
-    onSurface = Color(0xFFEDE4E2),
-    surfaceVariant = Color(0xFF2C2426),
-    onSurfaceVariant = Color(0xFFC9BDBA),
-    outline = Color(0xFF4A3E3E),
-    error = Color(0xFFF2B8B5)
+    primary = Color(0xFF3FD6C3),
+    onPrimary = Color(0xFF062A2E),
+    primaryContainer = Color(0xFF113F47),
+    onPrimaryContainer = Color(0xFFBFF4ED),
+    secondary = Color(0xFFFF8F7F),
+    onSecondary = Color(0xFF3D130D),
+    background = Color(0xFF0B1418),
+    onBackground = Color(0xFFE8F1F4),
+    surface = Color(0xFF132127),
+    onSurface = Color(0xFFE8F1F4),
+    surfaceVariant = Color(0xFF1E323A),
+    onSurfaceVariant = Color(0xFFA8BEC6),
+    outline = Color(0xFF2D4852),
+    error = Color(0xFFF28B82)
 )
 
 @Composable

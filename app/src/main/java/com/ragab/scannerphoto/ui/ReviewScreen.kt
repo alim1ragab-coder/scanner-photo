@@ -101,6 +101,8 @@ private const val CARD_ASPECT = 1.585f
 /** What shape the tool expects: an ID card, or anything sane for a page. */
 private fun aspectFor(page: PageEdit): Float = if (page.card) CARD_ASPECT else 0f
 
+private enum class ReviewStep { FILTER, CROP }
+
 @Composable
 fun ReviewScreen(
     pages: List<PageEdit>,
@@ -115,11 +117,27 @@ fun ReviewScreen(
     var index by remember { mutableIntStateOf(0) }
     val safeIndex = index.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     val page = pages.getOrNull(safeIndex)
+    // Open straight into full-screen photo preview + bottom filter strip (like the user requested).
+    var step by remember { mutableStateOf(ReviewStep.FILTER) }
+    var adjustOpen by remember { mutableStateOf(false) }
 
-    // The look itself is the slow part, so it is computed once and cached; the three manual
-    // controls are a lookup table plus a small sharpen, cheap enough to follow the sliders.
-    val base by produceState<android.graphics.Bitmap?>(null, page?.uri, page?.rotation, page?.filter) {
-        value = page?.let { withContext(Dispatchers.IO) { PageEditor.previewBase(context, it) } }
+    val base by produceState<android.graphics.Bitmap?>(
+        null,
+        step,
+        page?.uri,
+        page?.rotation,
+        page?.filter,
+        page?.quad?.contentHashCode()
+    ) {
+        value = page?.let { current ->
+            withContext(Dispatchers.IO) {
+                if (step == ReviewStep.CROP) {
+                    PageEditor.previewBase(context, current)
+                } else {
+                    PageEditor.previewCropped(context, current)
+                }
+            }
+        }
     }
     val preview by produceState<ImageBitmap?>(null, base, page?.brightness, page?.contrast, page?.sharpen) {
         val bitmap = base
@@ -131,13 +149,11 @@ fun ReviewScreen(
             }
         }
     }
-    var adjustOpen by remember { mutableStateOf(false) }
 
-    // Ali expects the frame to land on the paper by itself; he only moves a corner if it is off.
     val latestPages by rememberUpdatedState(pages)
     val latestPagesChange by rememberUpdatedState(onPagesChange)
     var detecting by remember { mutableStateOf(false) }
-    LaunchedEffect(page?.uri, page?.rotation) {
+    LaunchedEffect(page?.id, page?.rotation) {
         val current = page ?: return@LaunchedEffect
         if (!current.hasInitialQuad()) return@LaunchedEffect
         detecting = true
@@ -168,14 +184,6 @@ fun ReviewScreen(
         }
     }
 
-    fun duplicatePage() {
-        val current = page ?: return
-        val next = pages.toMutableList()
-        next.add(safeIndex + 1, current.duplicate())
-        onPagesChange(next)
-        index = safeIndex + 1
-    }
-
     fun fullCrop() {
         page?.let { replace(it.with(quad = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f))) }
         cropHint = null
@@ -199,348 +207,310 @@ fun ReviewScreen(
         }
     }
 
-    // Move a page to a new slot; the selected page follows it.
-    fun movePage(from: Int, to: Int) {
-        if (from == to || from !in pages.indices || to !in pages.indices) return
-        onPagesChange(pages.toMutableList().also { it.add(to, it.removeAt(from)) })
-        index = to
+    // ---- STEP: CROP (dedicated full-screen edge adjustment like CamScanner) ----
+    if (step == ReviewStep.CROP) {
+        Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0B1418))) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { step = ReviewStep.FILTER }) {
+                    Icon(Icons.Filled.Close, contentDescription = "رجوع", tint = Color.White)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("قص الحواف", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text(
+                        (if (detecting) "بندوّر على الحدود…" else cropHint ?: "اسحب الأركان على حدود الورقة أو البطاقة"),
+                        fontSize = 11.5.sp,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            CropCanvas(
+                preview = preview,
+                quad = page?.quad ?: PageEdit.initialQuad(),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp),
+                onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF15252C))
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CropBarItem("↺", "يسار") { rotatePage(-1) }
+                CropBarItem("↻", "يمين") { rotatePage(1) }
+                CropBarItem("⛶", "تلقائي") { autoCrop() }
+                CropBarItem("▣", "كامل") { fullCrop() }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .raised(CircleShape, base = Color(0xFF19C6A8), elevation = 6.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !busy) { step = ReviewStep.FILTER },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = "تم القص", tint = Color(0xFF062A2E))
+                }
+            }
+        }
+        return
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // ---- STEP: FILTER & FULL-SCREEN PREVIEW (clean CamScanner view) ----
+    val mode = page?.filter?.mode ?: PageMode.PHOTO
+
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0B1418))) {
+        // Minimal floating-style top bar
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 18.dp, top = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onCancel) {
-                Icon(Icons.Filled.Close, contentDescription = "إلغاء", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("عدّل الصفحة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    (if (pages.size == 1) "اسحب الأركان على حدود الورقة" else "صفحة ${safeIndex + 1} من ${pages.size} · اسحب الأركان على حدود الورقة") +
-                        (if (detecting) " · بندوّر على الحدود…" else "") + (cropHint?.let { " · $it" } ?: ""),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Icon(Icons.Filled.Close, contentDescription = "إلغاء", tint = Color.White)
             }
             if (pages.size > 1) {
-                IconButton(onClick = {
-                    val next = pages.toMutableList().also { it.removeAt(safeIndex) }
-                    index = safeIndex.coerceAtMost(next.lastIndex)
-                    onPagesChange(next)
-                }) {
+                Text(
+                    "${safeIndex + 1} / ${pages.size}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            // Compact actions tucked neatly out of the way of the photo
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier.clickable { step = ReviewStep.CROP }
+            ) {
+                Text(
+                    "قص",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            IconButton(onClick = { rotatePage(1) }, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = "تدوير",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = { adjustOpen = !adjustOpen }, modifier = Modifier.size(36.dp)) {
+                Text(
+                    "☀",
+                    fontSize = 16.sp,
+                    color = if (adjustOpen) Color(0xFF3FD6C3) else Color.White
+                )
+            }
+            if (page != null && page.card.not()) {
+                IconButton(onClick = onShootMore, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = "إضافة صفحة",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+            if (pages.size > 1) {
+                IconButton(
+                    onClick = {
+                        val next = pages.toMutableList().also { it.removeAt(safeIndex) }
+                        index = safeIndex.coerceAtMost(next.lastIndex)
+                        onPagesChange(next)
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = "حذف الصفحة",
-                        tint = MaterialTheme.colorScheme.error
+                        tint = Color(0xFFF28B82),
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-
-        CropCanvas(
-            preview = preview,
-            quad = page?.quad ?: PageEdit.initialQuad(),
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 14.dp),
-            onQuadChange = { quad -> page?.let { replace(it.with(quad = quad)) } }
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        // The crop bar: apply, rotate both ways, detect the edges again, or take the whole frame.
-        Row(
+        // Full-screen clean photo canvas
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1C1C1E))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .weight(1f)
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .raised(CircleShape, base = Color(0xFF19C6A8), elevation = 6.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = !busy) { onDone() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Check, contentDescription = "تم", tint = Color.White)
+            val image = preview
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = "معاينة الصورة",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(
+                        color = Color(0xFF3FD6C3),
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("بنجهّز الصورة…", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
+                }
             }
-            CropBarItem("↺", "يسار") { rotatePage(-1) }
-            CropBarItem("↻", "يمين") { rotatePage(1) }
-            CropBarItem("⛶", "القص التلقائي") { autoCrop() }
-            CropBarItem("▣", "القص الكامل") { fullCrop() }
         }
 
         Spacer(Modifier.height(10.dp))
 
-        val mode = page?.filter?.mode ?: PageMode.DOCUMENT
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Sleek bottom filter dock
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(top = 12.dp, bottom = 14.dp)
         ) {
-            ModePill(
-                label = "مستند",
-                selected = mode == PageMode.DOCUMENT,
-                onClick = { page?.let { p -> if (p.filter.mode != PageMode.DOCUMENT) replace(p.with(filter = PageFilter.firstOf(PageMode.DOCUMENT))) } }
-            )
-            Spacer(Modifier.width(6.dp))
-            ModePill(
-                label = "صورة",
-                selected = mode == PageMode.PHOTO,
-                onClick = { page?.let { p -> if (p.filter.mode != PageMode.PHOTO) replace(p.with(filter = PageFilter.firstOf(PageMode.PHOTO))) } }
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                if (mode == PageMode.PHOTO) "تحسين صورة عادية" else "تحسين مستند",
-                fontSize = 10.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(
-                onClick = { page?.let { replace(it.with(rotation = it.rotation + 1)) } },
-                modifier = Modifier.size(30.dp)
+            // Optional compact manual adjustment sliders
+            if (adjustOpen && page != null) {
+                AdjustSlider(
+                    label = "الإضاءة",
+                    value = page.brightness,
+                    onChange = { v -> replace(page.with(brightness = v)) }
+                )
+                AdjustSlider(
+                    label = "التباين",
+                    value = page.contrast,
+                    onChange = { v -> replace(page.with(contrast = v)) }
+                )
+                AdjustSlider(
+                    label = "الحدة",
+                    value = page.sharpen,
+                    range = 0f..1f,
+                    onChange = { v -> replace(page.with(sharpen = v)) }
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+
+            // Photo mode FIRST, Document second
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = "تدوير الصفحة",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            itemsIndexed(PageFilter.ordered(mode)) { _, item ->
-                FilterChip(
-                    selected = page?.filter == item,
-                    onClick = { page?.let { replace(it.with(filter = item)) } },
-                    label = { Text(item.label, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
-                    )
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 0.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                if (adjustOpen) "تحكم يدوي ▲" else "تحكم يدوي ▼",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { adjustOpen = !adjustOpen }
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            )
-            Spacer(Modifier.weight(1f))
-            if (page != null && page.adjusted) {
-                Text(
-                    "صفّر",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            page.let { replace(it.with(brightness = 0f, contrast = 0f, sharpen = 0f)) }
+                ModePill(
+                    label = "صورة",
+                    selected = mode == PageMode.PHOTO,
+                    onClick = {
+                        page?.let { p ->
+                            if (p.filter.mode != PageMode.PHOTO) {
+                                replace(p.with(filter = PageFilter.firstOf(PageMode.PHOTO)))
+                            }
                         }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        if (adjustOpen && page != null) {
-            AdjustSlider(
-                label = "الإضاءة",
-                value = page.brightness,
-                onChange = { v -> replace(page.with(brightness = v)) }
-            )
-            AdjustSlider(
-                label = "التباين",
-                value = page.contrast,
-                onChange = { v -> replace(page.with(contrast = v)) }
-            )
-            AdjustSlider(
-                label = "الحدة",
-                value = page.sharpen,
-                range = 0f..1f,
-                onChange = { v -> replace(page.with(sharpen = v)) }
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "لو الأركان مش على الورقة، اسحبها لحد ما تغطيها كلها.",
-                fontSize = 10.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                "تكرار",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { duplicatePage() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-            Text(
-                "إعادة ضبط",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { page?.let { replace(it.with(quad = PageEdit.initialQuad())) } }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        val livePages by rememberUpdatedState(pages)
-        val slotPx = with(LocalDensity.current) { 62.dp.toPx() }
-        var dragAcc by remember { mutableFloatStateOf(0f) }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "اسحب الصفحة بالضغط المطوّل عشان تغيّر ترتيبها",
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(
-                enabled = !busy && safeIndex > 0,
-                onClick = { movePage(safeIndex, safeIndex - 1) },
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    Icons.Filled.KeyboardArrowLeft,
-                    contentDescription = "قدّم الصفحة",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                enabled = !busy && safeIndex < pages.lastIndex,
-                onClick = { movePage(safeIndex, safeIndex + 1) },
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    Icons.Filled.KeyboardArrowRight,
-                    contentDescription = "أخّر الصفحة",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(pages) { itemIndex, item ->
-                val selected = itemIndex == safeIndex
-                PageThumb(
-                    page = item,
-                    selected = selected,
-                    onClick = { index = itemIndex },
-                    modifier = Modifier.pointerInput(item.id) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { dragAcc = 0f },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dragAcc += amount.x
-                                val steps = (dragAcc / slotPx).roundToInt()
-                                if (steps != 0) {
-                                    val from = livePages.indexOfFirst { it.id == item.id }
-                                    val to = (from + steps).coerceIn(0, livePages.lastIndex)
-                                    if (from >= 0 && to != from) {
-                                        onPagesChange(
-                                            livePages.toMutableList().also { it.add(to, it.removeAt(from)) }
-                                        )
-                                        index = to
-                                        dragAcc -= steps * slotPx
-                                    }
-                                }
-                            },
-                            onDragEnd = { dragAcc = 0f },
-                            onDragCancel = { dragAcc = 0f }
-                        )
                     }
                 )
+                Spacer(Modifier.width(8.dp))
+                ModePill(
+                    label = "مستند",
+                    selected = mode == PageMode.DOCUMENT,
+                    onClick = {
+                        page?.let { p ->
+                            if (p.filter.mode != PageMode.DOCUMENT) {
+                                replace(p.with(filter = PageFilter.firstOf(PageMode.DOCUMENT)))
+                            }
+                        }
+                    }
+                )
+                Spacer(Modifier.weight(1f))
+                if (pages.size > 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            enabled = safeIndex > 0,
+                            onClick = { index = safeIndex - 1 },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "السابقة", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            enabled = safeIndex < pages.lastIndex,
+                            onClick = { index = safeIndex + 1 },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "التالية", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
-            item {
-                AddTile(label = "صور", enabled = !busy, onClick = onAddMore) {
-                    Icon(
-                        Icons.Filled.Add,
-                        contentDescription = "زوّد صور من المعرض",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+
+            Spacer(Modifier.height(8.dp))
+
+            // Clean horizontal filters strip
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(PageFilter.ordered(mode)) { _, item ->
+                    FilterChip(
+                        selected = page?.filter == item,
+                        onClick = { page?.let { replace(it.with(filter = item)) } },
+                        label = { Text(item.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     )
                 }
             }
-            item {
-                AddTile(label = "صوّر", enabled = !busy, onClick = onShootMore) {
-                    Text("📷", fontSize = 17.sp)
-                }
-            }
-        }
 
-        Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(10.dp))
 
-        Button(
-            onClick = onDone,
-            enabled = !busy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .height(54.dp)
-                .raised(RoundedCornerShape(16.dp), base = MaterialTheme.colorScheme.primary, elevation = 8.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent
-            )
-        ) {
-            if (busy) {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp)
+            Button(
+                onClick = onDone,
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(52.dp)
+                    .raised(RoundedCornerShape(16.dp), base = MaterialTheme.colorScheme.primary, elevation = 6.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent
                 )
-                Spacer(Modifier.width(10.dp))
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    if (busy) "بنجهّز الملف…" else "التالي",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
             }
-            Text(
-                if (busy) "بنجهّز الملف…" else "التالي",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
         }
-        Spacer(Modifier.height(18.dp))
     }
 }
 
