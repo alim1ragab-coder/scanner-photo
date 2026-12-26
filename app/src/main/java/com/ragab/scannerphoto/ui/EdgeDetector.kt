@@ -23,7 +23,8 @@ object EdgeDetector {
     private const val MAX_ANGLE = 125f
     private const val MIN_CONTRAST = 6f
     private const val MIN_EDGE_STRENGTH = 8f
-    private const val ASPECT_TOLERANCE = 0.07f
+    // perspective changes the apparent ratio: a card at 30 degrees reads anywhere from ~1.35 to ~1.85
+    private const val ASPECT_LOG_TOLERANCE = 0.36f
 
     /** [targetAspect] is width/height the tool expects; pass 0 for "any sane shape". */
     fun detect(argb: IntArray, width: Int, height: Int, targetAspect: Float = 0f): FloatArray? {
@@ -198,14 +199,30 @@ object EdgeDetector {
         return max(horizontal, vertical) / min(horizontal, vertical)
     }
 
-    fun aspectMatches(quad: FloatArray, width: Int, height: Int, targetAspect: Float): Boolean {
+    /**
+     * How far the quad's shape is from [targetAspect], in log space, accepting either way up.
+     * Log space keeps a card at 30 degrees as close to a card as a card lying flat.
+     */
+    fun aspectDistance(quad: FloatArray, width: Int, height: Int, targetAspect: Float): Float {
         val aspect = aspectOf(quad, width, height)
-        if (aspect <= 0f || targetAspect <= 0f) return false
-        // Either way up is fine, but the shape has to be the tool's shape: a page is not a card.
-        val direct = abs(aspect - targetAspect) / targetAspect
-        val flipped = abs(aspect - 1f / targetAspect) * targetAspect
-        return min(direct, flipped) <= ASPECT_TOLERANCE
+        if (aspect <= 0f || targetAspect <= 0f) return Float.MAX_VALUE
+        val direct = abs(kotlin.math.ln(aspect / targetAspect))
+        val flipped = abs(kotlin.math.ln(aspect * targetAspect))
+        return min(direct, flipped)
     }
+
+    fun aspectMatches(quad: FloatArray, width: Int, height: Int, targetAspect: Float): Boolean =
+        aspectDistance(quad, width, height, targetAspect) <= ASPECT_LOG_TOLERANCE
+
+    /** Which of the two shapes the quad is closer to; a rule that survives perspective. */
+    fun closerTo(
+        quad: FloatArray,
+        width: Int,
+        height: Int,
+        firstAspect: Float,
+        secondAspect: Float
+    ): Boolean = aspectDistance(quad, width, height, firstAspect) <
+        aspectDistance(quad, width, height, secondAspect)
 
     /** How spread out the brightness is; a blank wall sits near zero. */
     private fun spread(luma: IntArray): Float {

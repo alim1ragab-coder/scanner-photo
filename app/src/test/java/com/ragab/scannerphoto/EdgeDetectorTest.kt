@@ -98,15 +98,32 @@ class EdgeDetectorTest {
     }
 
     @Test
-    fun aCardShapedQuadPassesTheCardCheckAndAPageShapedOneDoesNot() {
+    fun aCardAndAPageAreToldApartByWhichShapeTheyAreCloserTo() {
         // 0.80 wide by 0.32 tall of a square frame: 85.6 : 54
         val card = floatArrayOf(0.10f, 0.34f, 0.90f, 0.34f, 0.90f, 0.66f, 0.10f, 0.66f)
-        assertTrue("a card must pass the card check", EdgeDetector.aspectMatches(card, 1000, 1000, 1.585f))
-        assertFalse("a card must not pass an A4 check", EdgeDetector.aspectMatches(card, 1000, 1000, 1.414f))
+        assertTrue("a flat card must pass the card check", EdgeDetector.aspectMatches(card, 1000, 1000, 1.585f))
+        assertTrue(
+            "a card must read as a card, not a page",
+            EdgeDetector.closerTo(card, 1000, 1000, 1.585f, 1.414f)
+        )
 
         // 0.80 wide by 0.566 tall: A4 / Letter proportions
         val page = floatArrayOf(0.10f, 0.20f, 0.90f, 0.20f, 0.90f, 0.766f, 0.10f, 0.766f)
-        assertTrue("an A4 page must pass an A4 check", EdgeDetector.aspectMatches(page, 1000, 1000, 1.414f))
-        assertFalse("an A4 page must not pass the card check", EdgeDetector.aspectMatches(page, 1000, 1000, 1.585f))
+        assertTrue("a flat page must pass the page check", EdgeDetector.aspectMatches(page, 1000, 1000, 1.414f))
+        assertTrue(
+            "a page must read as a page, not a card",
+            EdgeDetector.closerTo(page, 1000, 1000, 1.414f, 1.585f)
+        )
+
+        // photographed at an angle, the same card reads as 1.75 wide: still a card
+        val skewedCard = floatArrayOf(0.10f, 0.30f, 0.90f, 0.30f, 0.90f, 0.757f, 0.10f, 0.757f)
+        assertTrue(
+            "a card at an angle is still a card",
+            EdgeDetector.aspectMatches(skewedCard, 1000, 1000, 1.585f)
+        )
+        assertTrue(
+            "a card at an angle still reads closer to a card",
+            EdgeDetector.closerTo(skewedCard, 1000, 1000, 1.585f, 1.414f)
+        )
     }
 }
